@@ -62,7 +62,10 @@ const uint32_t LINK_BAUD       = 9600;  // must match config.h on ESP32 A
 const uint32_t SLOT_MS         = 60;    // one sensor per slot (guide: about 60 ms each)
 const uint32_t START_WAIT_US   = 10000; // ECHO must go HIGH this soon after TRIG, or the sensor isn't answering
 const uint32_t ECHO_TIMEOUT_US = 25000; // ≈ 4.3 m; longer = nothing in front
-const uint32_t IDLE_WAIT_US    = 40000; // ECHO must be LOW before TRIG; wait this long for it
+const uint32_t IDLE_WAIT_US    = 5000;  // ECHO should be LOW before TRIG; wait this long for it
+const uint32_t STUCK_MS        = 1500;  // ECHO HIGH before every TRIG for this long = really stuck
+                                        // (some HC-SR04 copies keep ECHO HIGH ~200 ms after a missed echo:
+                                        //  that is "busy", not a fault)
 
 // Result codes (sent in place of a distance)
 const float NO_ECHO  = -1;  // working, nothing in range
@@ -75,17 +78,24 @@ float history[NUM_SENSORS][HIST];
 uint8_t histCount[NUM_SENSORS] = {0};
 uint8_t histIdx[NUM_SENSORS] = {0};
 
+uint32_t highSince[NUM_SENSORS] = {0};  // when ECHO was first found HIGH before TRIG (0 = it wasn't)
+
 uint16_t roundNo = 0;
 uint8_t debugItem = 0;
 
 float readSensor(uint8_t i) {
   uint8_t trig = TRIG_PINS[i], echo = ECHO_PINS[i];
 
-  // 1. ECHO should be LOW before we start
+  // 1. ECHO should be LOW before we start. Still HIGH = sensor busy with its last
+  //    measurement (skip this round), unless it has been HIGH for STUCK_MS.
   uint32_t t0 = micros();
   while (digitalRead(echo) == HIGH) {
-    if (micros() - t0 > IDLE_WAIT_US) return STUCK;
+    if (micros() - t0 > IDLE_WAIT_US) {
+      if (highSince[i] == 0) highSince[i] = millis() | 1;
+      return (millis() - highSince[i] > STUCK_MS) ? STUCK : NO_ECHO;
+    }
   }
+  highSince[i] = 0;
 
   // 2. 10 µs TRIG pulse
   digitalWrite(trig, LOW);
@@ -118,13 +128,14 @@ void remember(uint8_t i, float v) {
   if (histCount[i] < HIST) histCount[i]++;
 }
 
-// 0 = working, 1 = unstable (loose wire?), 2 = not connected
+// 0 = working, 1 = unstable (loose wire?), 2 = not connected.
+// One fault in 8 rounds is ignored (a passing glitch); 2 or more = unstable.
 uint8_t health(uint8_t i) {
   uint8_t faults = 0;
   for (uint8_t k = 0; k < histCount[i]; k++) if (isFault(history[i][k])) faults++;
-  if (faults == 0) return 0;
-  if (faults == histCount[i]) return 2;
-  return 1;
+  if (faults == histCount[i] && faults > 0) return 2;
+  if (faults >= 2) return 1;
+  return 0;
 }
 
 void printDebug(const float* v) {
@@ -137,10 +148,10 @@ void printDebug(const float* v) {
     if (v[i] > 0) snprintf(dist, sizeof(dist), "%.1f cm", v[i]);
     else strcpy(dist, "--");
     const char* msg;
-    if (h == 1)               msg = "UNSTABLE: drops out. Loose wire?";
-    else if (v[i] == NO_REPLY) msg = "NOT CONNECTED: no reply. Check 5V, GND, TRIG, ECHO";
-    else if (v[i] == STUCK)    msg = "NOT CONNECTED: ECHO always HIGH. Unplugged/ECHO loose";
-    else if (v[i] == NO_ECHO)  msg = "OK, nothing in front";
+    if (h == 2)                msg = v[i] == STUCK ? "NOT CONNECTED: ECHO always HIGH. Unplugged/ECHO loose"
+                                                   : "NOT CONNECTED: no reply. Check 5V, GND, TRIG, ECHO";
+    else if (h == 1)           msg = "UNSTABLE: drops out. Loose wire?";
+    else if (v[i] < 0)         msg = "OK, nothing in front";
     else                       msg = "OK";
     snprintf(line, sizeof(line), "# S%u (%s)  %-9s %s\n", FIRST_SENSOR + i, PIN_NAMES[i], dist, msg);
   } else {

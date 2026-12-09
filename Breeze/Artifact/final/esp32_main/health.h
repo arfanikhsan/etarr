@@ -23,9 +23,9 @@ struct SensorHealth {
     if (count == 0) return H_UNKNOWN;
     uint8_t faults = 0;
     for (uint8_t k = 0; k < count; k++) if (isFault(v[k])) faults++;
-    if (faults == 0) return H_WORKING;
     if (faults == count) return H_NOT_CONNECTED;
-    return H_UNSTABLE;
+    if (faults >= 2) return H_UNSTABLE;  // one glitch in 8 is ignored
+    return H_WORKING;
   }
 
   // Short explanation for the status report
@@ -36,7 +36,7 @@ struct SensorHealth {
       case H_NOT_CONNECTED:
         return last == CODE_STUCK ? "NOT CONNECTED: ECHO always HIGH. Sensor unplugged or ECHO wire loose"
                                   : "NOT CONNECTED: no reply. Check 5V, GND, TRIG and ECHO wires";
-      default: return last > 0 ? "OK" : "OK, nothing in front";
+      default: return last > 0 ? "OK" : (isFault(last) ? "OK (one glitch)" : "OK, nothing in front");
     }
   }
 };
