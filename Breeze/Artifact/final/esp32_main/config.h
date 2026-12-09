@@ -6,7 +6,6 @@
 const uint8_t NUM_FANS = 7;
 const uint8_t FAN_PINS[NUM_FANS] = {16, 17, 18, 19, 21, 22, 23}; // F1..F7 green PWM
 
-
 // ---------- Link from the NodeMCUs ----------
 const uint8_t  LINK_B1_RX_PIN = 27;   // B1 TX -> link cable blue
 const uint8_t  LINK_B2_RX_PIN = 32;   // B2 TX -> link cable white-blue
@@ -27,3 +26,8 @@ const uint32_t NO_PERSON_HOLD_MS = 1000; // keep speed this long if the sensor b
 // PWM: 500 Hz–1 kHz, the MOSFET modules' optocouplers are slow
 const uint32_t PWM_FREQ = 500;
 const uint8_t  PWM_RES  = 8;
+
+// ---------- Debug / tests ----------
+const bool     STARTUP_FAN_TEST = true;  // at power-on, run each fan F1..F7 in turn (checks every MOSFET + fan)
+const uint32_t TEST_STEP_MS     = 2000;  // how long each fan / step runs in a test
+const uint32_t STATUS_EVERY_MS  = 2000;  // full sensor + fan report on USB this often

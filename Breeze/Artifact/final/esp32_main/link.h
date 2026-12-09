@@ -1,4 +1,6 @@
-// Parses the lines NodeMCU B1/B2 send:  $B1,1234,45.2,-1,300.1,-1*5A
+// Parses the lines NodeMCU B1/B2 send:  $B1,1234,45.2,-1,-2,-3*5A
+// Values: distance in cm, or -1 = nothing in front, -2 = no reply (not connected), -3 = ECHO stuck HIGH.
+// Lines starting with '#' are the NodeMCU's readable debug text and are ignored.
 #pragma once
 #include <stdint.h>
 #include <stdlib.h>
@@ -8,7 +10,7 @@ struct LinkMsg {
   uint8_t board;     // 1 or 2
   uint16_t round;
   uint8_t count;     // number of distances
-  float cm[4];       // -1 = no echo
+  float cm[4];       // distance, or -1 / -2 / -3 (see top)
 };
 
 inline int hexVal(char c) {
@@ -55,7 +57,7 @@ inline bool parseLinkLine(const char* line, LinkMsg& msg) {
 
 // Collects bytes from one UART into lines.
 struct LineReader {
-  char buf[80];
+  char buf[128];
   uint8_t len = 0;
   // Feed one byte; returns true when a full line is in buf.
   bool feed(char c) {
