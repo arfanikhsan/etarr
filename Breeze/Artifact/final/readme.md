@@ -46,26 +46,76 @@ Then Boards Manager → install **esp32 by Espressif** (2.x or 3.x) and **esp826
 2. Board: **NodeMCU 1.0 (ESP-12E Module)**.
 3. Set `#define BOARD_ID 1`, upload to **B1**. Label the board.
 4. Set `#define BOARD_ID 2`, upload to **B2**. Label the board.
-5. Check: Serial Monitor at **9600** baud shows lines like `$B1,57,45.2,-1,300.1,-1*5A`. `-1` means nothing in front of that sensor.
 
-If uploading to B1 fails, unplug the jumper on **RX** (LV4 of LS1) during the upload, because B1 uses RX as S4's ECHO input.
+If uploading to B1 fails, unplug the jumper on **RX** (LV4 of LS1) during the upload, because B1 uses RX as S4's ECHO input. If Windows says "A device attached to the system is not functioning", roll the CH340 USB driver back to an older version (3.4 or 3.5).
+
+**Check the sensors on the NodeMCU itself:** keep it on USB, Serial Monitor at **9600** baud. It shows one sensor per line, all of them about once a second, plus a summary. Sensors that aren't plugged in are reported too, so it works with just one sensor attached:
+
+```
+# S1 (TRIG D0, ECHO D1)  42.3 cm   OK
+# S2 (TRIG D6, ECHO D2)  --        OK, nothing in front
+# S3 (TRIG D7, ECHO D5)  --        NOT CONNECTED: no reply. Check 5V, GND, TRIG, ECHO
+# S4 (TRIG D8, ECHO RX)  --        NOT CONNECTED: ECHO always HIGH. Unplugged/ECHO loose
+# B1: 2 of 4 sensors working (S1 S2)
+$B1,57,42.3,-1,-2,-3*5A
+```
+
+The `$` lines are what ESP32 A reads; the `#` lines are just for you (set `#define DEBUG 0` to turn them off).
+
+| Message | Meaning | What to check |
+|---|---|---|
+| `42.3 cm   OK` | Working | Hold a book at 20 / 50 / 100 cm and compare with a tape measure |
+| `OK, nothing in front` | Working, nothing within about 4 m | Put your hand in front: a distance should appear |
+| `NOT CONNECTED: no reply` | Sensor never answered | Sensor 5 V and GND, TRIG wire, ECHO wire, level shifter LV/HV/GND |
+| `NOT CONNECTED: ECHO always HIGH` | ECHO input stuck high | Sensor unplugged at a level shifter channel, or ECHO wire loose. If everything is plugged in: unplug the sensor's 5 V for a moment (the sensor can freeze) |
+| `UNSTABLE: drops out` | Works, but fails now and then | Loose jumper or breadboard contact: wiggle-test the wires |
 
 ### 3. ESP32 A
 
 1. In `esp32_main/config.h`, set `MIN_RUN_PERCENT` to the lowest % where your fans kept turning in the Stage 4 test.
 2. Board: **ESP32 Dev Module**. **Disconnect the red wire to 5V/VIN first** (keep GND), then plug in USB and upload.
-3. Serial Monitor at **115200** baud shows a status line every second:
+3. Open the Serial Monitor at **115200** baud, with the line ending set to **New Line**.
+
+**At power-on, the fan test runs:** F1 to F7 one at a time, each at 100% for 2 s, with a message naming the fan that should be spinning. If a fan stays still when its turn comes:
+
+- **MOSFET module LED off:** the signal isn't arriving. Check the yellow PWM wire and the green GND to the ESP32.
+- **Module LED on, fan still:** power side. Check 9.5 V on blue + / −, fan red → +, fan black → LOAD.
+
+The ESP32 can't sense the MOSFET modules electrically (it only sends the PWM signal), so the test shows which fan *should* run and you check by eye. Set `STARTUP_FAN_TEST = false` in `config.h` to skip it.
+
+**Every 2 s it prints a full report:**
 
 ```
-S1  42  41% | S2  --   0% | ... | B1 ok B2 ok | bad lines 0, missed B1 0 B2 0
+==== 42 s ==== running
+Link B1 -> GPIO27: OK (170 lines, 0 missed)
+Link B2 -> GPIO32: NOTHING RECEIVED: check NodeMCU B2 power, its TX wire, shared GND
+S1  42.3 cm  F1  43%          | OK
+S2    --     F2   0%          | OK, nothing in front
+S3    --     F3   0%          | NOT CONNECTED: no reply. Check 5V, GND, TRIG and ECHO wires
+S4    --     F4   0%          | NOT CONNECTED: ECHO always HIGH. Sensor unplugged or ECHO wire loose
+S5    --     F5   0%          | unknown: link B2 down
+...
+Sensors working: 2 of 7. Type 'help' for fan tests.
 ```
+
+**Commands** (type in the Serial Monitor, press Enter):
+
+| Command | What it does |
+|---|---|
+| `test` | Run every fan in turn again (2 s each) |
+| `test 3` | Step fan 3 through 0 → 40 → 70 → 100 → 0 % (2 s each). Use it to find `MIN_RUN_PERCENT` |
+| `f3 60` | Hold fan 3 at 60 % (`f3 0` = off), ignoring its sensor |
+| `auto` | All fans back to following their sensors |
+| `status` | Print the report now |
+| `help` | List the commands |
 
 ### 4. First power-on checks
 
-- [ ] `B1 ok B2 ok`: both links alive. `DOWN` means check the link cable (blue → GPIO27, white-blue → GPIO32) and the shared GND.
-- [ ] Hand in front of each sensor in turn: **the matching fan** responds. If the wrong fan moves, the sensor cables are swapped.
-- [ ] `bad lines` and `missed` stay at or near 0. If they keep climbing, check the link cable and its GND.
-- [ ] Wiggle-test the breadboard wires while watching the status line.
+- [ ] Fan test at power-on: each fan spins when it's named, and only that one.
+- [ ] Report says `Link B1 ... OK` and `Link B2 ... OK`.
+- [ ] Hand in front of each sensor in turn: its line shows the distance, and **the matching fan** speeds up. If the wrong fan moves, the sensor cables are swapped.
+- [ ] `Sensors working: 7 of 7`, and `missed` / `Corrupted lines` stay at or near 0.
+- [ ] Wiggle-test the breadboard wires: no sensor turns `UNSTABLE`.
 - [ ] Run 30 minutes, then touch-check the MOSFET modules, XL6009s and fan motors: only slightly warm.
 
 ## Settings (`esp32_main/config.h`)
@@ -79,11 +129,14 @@ S1  42  41% | S2  --   0% | ... | B1 ok B2 ok | bad lines 0, missed B1 0 B2 0
 | `NO_PERSON_HOLD_MS` | 1000 | Fan keeps its speed this long when the sensor briefly loses the person |
 | `PWM_FREQ` | 500 | Keep 500–1000 Hz (slow optocoupler) |
 | `LINK_TIMEOUT_MS` | 2000 | NodeMCU silent this long → its fans off |
+| `STARTUP_FAN_TEST` | true | Run every fan in turn at power-on |
+| `TEST_STEP_MS` | 2000 | Length of each fan / step in a test |
+| `STATUS_EVERY_MS` | 2000 | How often the full report prints |
 
 ## Link format (NodeMCU → ESP32)
 
 ```
-$B1,1234,45.2,-1,300.1,-1*5A\n
+$B1,1234,45.2,-1,-2,-3*5A\n
 ```
 
-Board ID, round counter, distances in cm (`-1` = no echo), then an XOR checksum of everything between `$` and `*`. 9600 baud. ESP32 A ignores lines with a wrong checksum (e.g. the NodeMCU's boot noise) and maps sensors by the board ID in the line, so swapping the blue and white-blue wires does no harm.
+Board ID, round counter, one value per sensor (distance in cm; `-1` = nothing in front, `-2` = no reply / not connected, `-3` = ECHO stuck HIGH), then an XOR checksum of everything between `$` and `*`. 9600 baud. ESP32 A ignores the `#` debug lines and any line with a wrong checksum (e.g. the NodeMCU's boot noise) and maps sensors by the board ID in the line, so swapping the blue and white-blue wires does no harm.
