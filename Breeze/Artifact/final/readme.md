@@ -1,5 +1,7 @@
 # Breeze Point: final code, 2 sensors and 9 fans
 
+**Printable guide:** [`docs/Breeze_Point_2sensor_9fan_guide.pdf`](docs/Breeze_Point_2sensor_9fan_guide.pdf) has wiring diagrams, safety rules, upload steps, debugging and checklists. To regenerate it after changes, run `python3 docs/make_guide_pdf.py`.
+
 **New, simpler plan:** two HC-SR04 sensors wired straight to the ESP32. Each sensor controls a group of fans:
 
 | Sensor | Controls | When someone stands in front |
