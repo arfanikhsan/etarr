@@ -13,8 +13,15 @@ const uint8_t NUM_FANS = 9;
 const uint8_t FAN_PINS[NUM_FANS]   = {16, 17, 18, 19, 21, 22, 23, 25, 26}; // F1..F9 -> MOSFET green PWM
 const uint8_t FAN_SENSOR[NUM_FANS] = { 0,  0,  0,  0,  1,  1,  1,  1,  1}; // 0 = sensor 1, 1 = sensor 2
                                                                            // sensor 1: F1–F4, sensor 2: F5–F9
+// Step-ups: only 7 XL6009 for 9 fans, so two pairs share one (about 2.5 A from 5 V each,
+// under the XL6009's 4 A limit). Every fan still has its own MOSFET module.
+//   XL1 F1 | XL2 F2 | XL3 F3+F4 | XL4 F5 | XL5 F6 | XL6 F7 | XL7 F8+F9
+const uint8_t NUM_STEPUPS = 7;
+const uint8_t FAN_STEPUP[NUM_FANS] = {1, 2, 3, 3, 4, 5, 6, 7, 7}; // XL number of each fan F1..F9
+
 const uint32_t START_STAGGER_MS = 150; // fans of a group start one after another, not all at once
-                                       // (gentler on the power supply and fuses)
+                                       // (gentler on the power supply and fuses). Fans sharing a
+                                       // step-up are spaced further, so their start kicks never overlap.
 
 // ---------- Distance -> speed ----------
 const float DIST_OFF_CM   = 50.0; // at or beyond: fan off

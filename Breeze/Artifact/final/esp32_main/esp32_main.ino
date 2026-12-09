@@ -2,6 +2,8 @@
   Breeze Point — ESP32 (electronics box)
   Plan: 2 HC-SR04 sensors wired straight to this ESP32, 9 fans in two groups.
 
+    7 step-ups (XL6009 9.5 V) for 9 fans: F3+F4 share XL3, F8+F9 share XL7.
+
     Sensor 1 (TRIG GPIO13, ECHO GPIO34 via 1k/2k divider) -> F1–F4
     Sensor 2 (TRIG GPIO33, ECHO GPIO35 via 1k/2k divider) -> F5–F9
     F1..F9 = GPIO16, 17, 18, 19, 21, 22, 23, 25, 26 -> MOSFET green PWM (500 Hz)
@@ -17,6 +19,7 @@
       test        run every fan in turn again
       test 3      step fan 3 through 0 -> 40 -> 70 -> 100 -> 0 %
       f3 60       hold fan 3 at 60 % (f3 0 = off)
+      load 3      run every fan on step-up XL3 at 100 % (check it under load)
       auto        all fans back to following their sensors
       status      print the report now
       help        list the commands
@@ -71,13 +74,29 @@ void pwmWrite(uint8_t i, int duty) {
 #endif
 }
 
-// Fresh fan state; fans in a group get staggered start delays
+// Fresh fan state; fans in a group get staggered start delays. A fan that shares a step-up
+// with an earlier fan waits until that fan's start kick is over.
 void resetFans() {
   uint8_t posInGroup[NUM_SENSORS] = {0};
   for (uint8_t i = 0; i < NUM_FANS; i++) {
     fans[i] = FanControl();
-    fans[i].startDelayMs = START_STAGGER_MS * posInGroup[FAN_SENSOR[i]]++;
+    uint32_t delayMs = START_STAGGER_MS * posInGroup[FAN_SENSOR[i]]++;
+    for (uint8_t j = 0; j < i; j++) {
+      if (FAN_STEPUP[j] == FAN_STEPUP[i] && FAN_SENSOR[j] == FAN_SENSOR[i]) {
+        uint32_t after = fans[j].startDelayMs + KICK_MS + 50;
+        if (delayMs < after) delayMs = after;
+      }
+    }
+    fans[i].startDelayMs = delayMs;
   }
+}
+
+// ", step-up XL3, shared with F4" or ", step-up XL1"
+void stepupNote(uint8_t i, char* out, size_t n) {
+  int other = -1;
+  for (uint8_t j = 0; j < NUM_FANS; j++) if (j != i && FAN_STEPUP[j] == FAN_STEPUP[i]) other = j;
+  if (other >= 0) snprintf(out, n, ", step-up XL%u, shared with F%d", FAN_STEPUP[i], other + 1);
+  else snprintf(out, n, ", step-up XL%u", FAN_STEPUP[i]);
 }
 
 // "F1-F4" for sensor s
@@ -116,11 +135,13 @@ void printStatus(uint32_t now) {
 
 // ---------- Fan tests and manual control ----------
 void announceTestStep() {
+  char note[48];
+  stepupNote(testFan, note, sizeof(note));
   if (testMode == TEST_ALL)
-    Serial.printf(">> TEST: F%u (GPIO%u) at 100%% for %lu s. ONLY fan %u should spin now.\n",
-                  testFan + 1, FAN_PINS[testFan], (unsigned long)(TEST_STEP_MS / 1000), testFan + 1);
+    Serial.printf(">> TEST: F%u (GPIO%u%s) at 100%% for %lu s. ONLY fan %u should spin now.\n",
+                  testFan + 1, FAN_PINS[testFan], note, (unsigned long)(TEST_STEP_MS / 1000), testFan + 1);
   else if (testMode == TEST_ONE)
-    Serial.printf(">> TEST: F%u (GPIO%u) at %d%%\n", testFan + 1, FAN_PINS[testFan], ONE_FAN_STEPS[testStep]);
+    Serial.printf(">> TEST: F%u (GPIO%u%s) at %d%%\n", testFan + 1, FAN_PINS[testFan], note, ONE_FAN_STEPS[testStep]);
 }
 
 void startTest(TestMode mode, uint8_t fan, uint32_t now) {
@@ -158,7 +179,7 @@ void handleCommand(char* cmd, uint32_t now) {
   for (char* p = cmd; *p; p++) *p = tolower(*p);
   int a = 0, b = 0;
   if (strcmp(cmd, "help") == 0 || cmd[0] == 0) {
-    Serial.println("Commands: test | test 3 | f3 60 | auto | status");
+    Serial.println("Commands: test | test 3 | f3 60 | load 3 | auto | status");
   } else if (strcmp(cmd, "test") == 0) {
     startTest(TEST_ALL, 0, now);
   } else if (sscanf(cmd, "test %d", &a) == 1 && a >= 1 && a <= NUM_FANS) {
@@ -167,6 +188,13 @@ void handleCommand(char* cmd, uint32_t now) {
     if (testMode != TEST_NONE) endTest();
     manualPct[a - 1] = b;
     Serial.printf(">> F%u (GPIO%u) held at %d%%. Type 'auto' to release.\n", a, FAN_PINS[a - 1], b);
+  } else if (sscanf(cmd, "load %d", &a) == 1 && a >= 1 && a <= NUM_STEPUPS) {
+    if (testMode != TEST_NONE) endTest();
+    Serial.printf(">> Step-up XL%d under full load:", a);
+    for (uint8_t i = 0; i < NUM_FANS; i++)
+      if (FAN_STEPUP[i] == a) { manualPct[i] = 100; Serial.printf(" F%u", i + 1); }
+    Serial.printf(" at 100%%.\n   Measure XL%d OUT+ to OUT-: should stay 9 V or more. After 10 min it may be warm,\n"
+                  "   not too hot to touch. Type 'auto' when done.\n", a);
   } else if (strcmp(cmd, "auto") == 0) {
     if (testMode != TEST_NONE) endTest();
     for (uint8_t i = 0; i < NUM_FANS; i++) manualPct[i] = -1;

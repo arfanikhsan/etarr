@@ -143,8 +143,8 @@ def diagram_overview():
     box(d, 5, 110, 105, 50, "HC-SR04 #1", sublabel="Sensor 1")
     box(d, 5, 20, 105, 50, "HC-SR04 #2", sublabel="Sensor 2")
     box(d, 175, 45, 110, 90, "ESP32", fill=colors.HexColor("#e6f0f7"), sublabel="reads both sensors\nsets 9 fan speeds\n(PWM, 500 Hz)")
-    box(d, 345, 100, 130, 65, "Group 1: F1–F4", sublabel="4 × (XL6009 9.5 V\n+ MOSFET module + fan)")
-    box(d, 345, 10, 130, 65, "Group 2: F5–F9", sublabel="5 × (XL6009 9.5 V\n+ MOSFET module + fan)")
+    box(d, 345, 100, 130, 65, "Group 1: F1–F4", sublabel="4 fans + 4 modules\nstep-ups XL1, XL2,\nXL3 (shared: F3+F4)")
+    box(d, 345, 10, 130, 65, "Group 2: F5–F9", sublabel="5 fans + 5 modules\nstep-ups XL4, XL5, XL6,\nXL7 (shared: F8+F9)")
     arrow(d, 110, 135, 175, 110, GRN); label(d, 118, 140, "TRIG / ECHO", GRN)
     arrow(d, 110, 45, 175, 70, GRN); label(d, 118, 32, "TRIG / ECHO", GRN)
     arrow(d, 285, 110, 345, 132, YEL); label(d, 290, 126, "4 × PWM", YEL)
@@ -198,7 +198,37 @@ def diagram_fan():
     wire(d, [360, 150, 410, 150], BLK)
     label(d, 250, 40, "The module's optocoupler keeps the ESP32 side", MUTED, 7)
     label(d, 250, 30, "and the fan power side separate.", MUTED, 7)
-    label(d, 250, 15, "Repeat this row for every fan F1–F9.", INK, 7.5, bold=True)
+    label(d, 250, 15, "Repeat for F1, F2, F5, F6, F7 (shared: page 5).", INK, 7.5, bold=True)
+    return d
+
+
+def diagram_shared():
+    d = Drawing(480, 230)
+    # XL3
+    box(d, 58, 70, 74, 105, "XL3", sublabel="shared\nstep-up\n9.5 V")
+    pin(d, 58, 115, "", "l"); pin(d, 58, 85, "", "l"); label(d, 63, 112, "IN+", INK, 7.5); label(d, 63, 82, "IN−", INK, 7.5)
+    pin(d, 132, 115, "OUT+", "r"); pin(d, 132, 85, "OUT−", "r")
+    wire(d, [5, 115, 58, 115], RED); label(d, 5, 120, "+5 V bus", RED, 7, bold=True)
+    wire(d, [5, 85, 58, 85], BLK); label(d, 5, 90, "GND bus", BLK, 7, bold=True)
+    # rails
+    wire(d, [132, 115, 145, 115, 145, 210, 462, 210], MAG, 2)
+    label(d, 150, 215, "XL3 OUT+ = 9.5 V  →  both modules' blue +  and  both fan reds", MAG, 7.5, bold=True)
+    wire(d, [132, 85, 139, 85, 139, 15, 372, 15], BLK, 2)
+    label(d, 150, 3, "XL3 OUT−  →  both modules' blue −", BLK, 7.5, bold=True)
+    for (mx, fx, fr, name, gpio) in ((160, 300, 22, "Module F3", "GPIO18"), (330, 458, 19, "Module F4", "GPIO19")):
+        box(d, mx, 65, 100, 100, name, sublabel=f"green PWM ← {gpio}\ngreen GND ← ESP32")
+        # + top, − and LOAD bottom
+        px, nx, lx = mx + 20, mx + 40, mx + 80
+        d.add(Circle(px, 165, 2, fillColor=colors.white, strokeColor=INK)); label(d, px - 5, 170, "+", BLU, 9, "end", True)
+        d.add(Circle(nx, 65, 2, fillColor=colors.white, strokeColor=INK)); label(d, nx, 70, "−", BLU, 8, "middle", True)
+        d.add(Circle(lx, 65, 2, fillColor=colors.white, strokeColor=INK)); label(d, lx, 70, "LOAD", BLU, 7, "middle", True)
+        wire(d, [px, 167, px, 210], MAG); dot(d, px, 210, MAG)
+        wire(d, [nx, 63, nx, 15], BLK); dot(d, nx, 15, BLK)
+        d.add(Circle(fx, 110, fr, fillColor=colors.HexColor("#fff7e0"), strokeColor=INK, strokeWidth=0.9))
+        label(d, fx, 107, "F" + name[-1], INK, 9, "middle", True)
+        wire(d, [fx, 210, fx, 110 + fr], MAG); dot(d, fx, 210, MAG)
+        wire(d, [lx, 63, lx, 40, fx, 40, fx, 110 - fr], BLK)
+    label(d, 262, 180, "fan red", MAG, 6.5); label(d, 262, 32, "fan black → LOAD", BLK, 6.5)
     return d
 
 
@@ -215,8 +245,8 @@ def diagram_power():
     wire(d, [175, 130, 195, 130, 195, 165, 215, 165], RED, 2); wire(d, [195, 130, 195, 125, 215, 125], RED, 2)
     dot(d, 195, 130, RED)
     wire(d, [265, 165, 300, 165], RED, 2); wire(d, [265, 125, 300, 125], RED, 2)
-    box(d, 300, 150, 175, 32, "+5 V bus A", sublabel="XL6009 + module F1–F4  (≈ 4.8 A)")
-    box(d, 300, 95, 175, 45, "+5 V bus B", sublabel="XL6009 + module F5–F9  (≈ 6 A)\nESP32 5V/VIN, both sensors' VCC")
+    box(d, 300, 150, 175, 32, "+5 V bus A", sublabel="XL1–XL3 + modules F1–F4  (≈ 4.8 A)")
+    box(d, 300, 95, 175, 45, "+5 V bus B", sublabel="XL4–XL7 + modules F5–F9  (≈ 6 A)\nESP32 5V/VIN, both sensors' VCC")
     wire(d, [175, 100, 195, 100, 195, 40, 300, 40], BLK, 2)
     box(d, 300, 15, 175, 55, "GND bus (shared, no fuse)", sublabel="every XL6009 IN−, ESP32 GND,\nboth sensors' GND\n(module green GND → ESP32 GND)")
     label(d, 5, 55, "Never link bus A to bus B.", RED, 7.5, bold=True)
@@ -256,7 +286,9 @@ def build():
                  ["<b>Sensor 2</b>", "<b>F5–F9</b> (5 fans)", "48 → 10 cm: faster the closer you stand"],
                  ["", "", "10 cm or less: 100 %"]], [30 * mm, 40 * mm, 100 * mm]),
           Spacer(1, 6)]
-    s += bullets(["The fans of a group start <b>150 ms apart</b>, not all at once: gentler on the power supply and fuses.",
+    s += bullets(["<b>7 step-ups for 9 fans:</b> F3 + F4 share XL3, and F8 + F9 share XL7. Every fan still has its own MOSFET module.",
+                  "The fans of a group start <b>150 ms apart</b>, not all at once: gentler on the power supply and fuses. "
+                  "Fans that share a step-up start further apart, so their start-up kicks never overlap.",
                   "Each fan starts with a 0.3 s kick, then speed changes ramp smoothly (about 1 s).",
                   "The fans only switch back on below 48 cm, so they don't flicker for someone standing at 50 cm.",
                   "The two sensors fire one after the other (60 ms apart), so they can't hear each other's echoes.",
@@ -313,14 +345,15 @@ def build():
 
     # ---- 4. Fans
     s += [PageBreak(), P("4. Wiring: fans", h1),
-          P("Every fan has its own XL6009 step-up (9.5 V) and its own MOSFET module. The ESP32 only sends the PWM signal."),
+          P("Every fan has its own MOSFET module. Seven fans have their own XL6009 step-up (9.5 V); F3 + F4 and F8 + F9 share one "
+            "(next page). The ESP32 only sends the PWM signal. This is the row for a fan with its own step-up:"),
           diagram_fan(), Spacer(1, 4),
-          table([["Fan", "ESP32 pin → module green PWM", "Follows", "Power bus"],
-                 ["F1", "GPIO16", "Sensor 1", "A"], ["F2", "GPIO17", "Sensor 1", "A"],
-                 ["F3", "GPIO18", "Sensor 1", "A"], ["F4", "GPIO19", "Sensor 1", "A"],
-                 ["F5", "GPIO21", "Sensor 2", "B"], ["F6", "GPIO22", "Sensor 2", "B"],
-                 ["F7", "GPIO23", "Sensor 2", "B"], ["F8", "<b>GPIO25</b>", "Sensor 2", "B"],
-                 ["F9", "<b>GPIO26</b>", "Sensor 2", "B"]], [20 * mm, 60 * mm, 45 * mm, 45 * mm]),
+          table([["Fan", "ESP32 pin → module green PWM", "Step-up", "Follows", "Power bus"],
+                 ["F1", "GPIO16", "XL1", "Sensor 1", "A"], ["F2", "GPIO17", "XL2", "Sensor 1", "A"],
+                 ["F3", "GPIO18", "<b>XL3 (shared)</b>", "Sensor 1", "A"], ["F4", "GPIO19", "<b>XL3 (shared)</b>", "Sensor 1", "A"],
+                 ["F5", "GPIO21", "XL4", "Sensor 2", "B"], ["F6", "GPIO22", "XL5", "Sensor 2", "B"],
+                 ["F7", "GPIO23", "XL6", "Sensor 2", "B"], ["F8", "<b>GPIO25</b>", "<b>XL7 (shared)</b>", "Sensor 2", "B"],
+                 ["F9", "<b>GPIO26</b>", "<b>XL7 (shared)</b>", "Sensor 2", "B"]], [16 * mm, 50 * mm, 38 * mm, 36 * mm, 30 * mm]),
           Spacer(1, 6)]
     s += bullets(["ESP32 <b>GND</b> → every module's green <b>GND</b> (one 5-port Wago pair works well).",
                   "Label every wire at both ends (F1…F9). When a fan moves, its PWM wire stays with it.",
@@ -329,12 +362,36 @@ def build():
                              "XL6009 OUT+ to blue <b>+</b>, OUT− to blue <b>−</b>. Reversed + / − at the module "
                              "lets current flow straight through it and can burn the module and the step-up.")]
 
+    # ---- 4b. Shared step-ups
+    s += [PageBreak(), P("4b. Shared step-ups: XL3 and XL7", h1),
+          P("<b>XL3 feeds F3 + F4, XL7 feeds F8 + F9.</b> With 7 step-ups for 9 fans, two step-ups each feed two fans. Two fans need about 1.2 A at 9.5 V, which is about "
+            "<b>2.5 A from the 5 V side</b>: under the XL6009's 4 A limit. One step-up for a whole group (4–5 fans, 5–6 A) would be too much."),
+          diagram_shared(), Spacer(1, 4),
+          P("Wiring", h2)]
+    s += bullets(["XL3 OUT+ → 3-port Wago → module F3 blue <b>+</b> and module F4 blue <b>+</b>. A second Wago from the same OUT+ "
+                  "feeds the two fan reds (or join all four wires on one 5-port Wago).",
+                  "XL3 OUT− → 3-port Wago → module F3 blue <b>−</b> and module F4 blue <b>−</b>.",
+                  "Fan 3 black → module F3 <b>LOAD</b>. Fan 4 black → module F4 <b>LOAD</b>. Each fan keeps its own module, "
+                  "so the fan test still checks every fan on its own.",
+                  "Use 20 AWG from OUT+ and OUT−: these wires carry both fans' current.",
+                  "XL7 with F8 and F9: exactly the same."])
+    s += [P("Check each shared step-up once", h2)]
+    s += [Paragraph(t, bullet, bulletText=f"{k + 1}.") for k, t in enumerate([
+        "Set it to 9.5 V with <b>nothing connected</b>, as for every step-up.",
+        "Connect both modules and fans. In the Serial Monitor type <font name='Mono'>load 3</font> (or <font name='Mono'>load 7</font>): both fans on that step-up run at 100 %.",
+        "Measure OUT+ to OUT−: it should stay at <b>9 V or more</b>. Much lower means the step-up is struggling.",
+        "After 10 minutes, touch-check the XL6009: warm is fine. <b>Too hot to keep a finger on:</b> add a small heatsink on its chip or airflow in the box.",
+        "Type <font name='Mono'>auto</font> when done."])]
+    s += [Spacer(1, 6), callout("Two more XL6009s (one per fan) is still the safest option. If you get them, wire F4 and F9 "
+                                "like every other fan and set FAN_STEPUP in config.h to 1,2,3,4,5,6,7,8,9. Nothing else changes.",
+                                label="Later:")]
+
     # ---- 5. Power
     s += [PageBreak(), P("5. Wiring: power", h1),
           P("One S-75-5 (5 V 15 A) with two 10 A fused branches."), diagram_power(), Spacer(1, 4),
           table([["Branch", "Feeds", "Current"],
-                 ["Fuse A → bus A", "XL6009 + module F1–F4", "≈ 4.8 A"],
-                 ["Fuse B → bus B", "XL6009 + module F5–F9, ESP32 5V/VIN, both sensors' VCC", "≈ 6.2 A"],
+                 ["Fuse A → bus A", "Step-ups XL1–XL3 + modules F1–F4", "≈ 4.8 A"],
+                 ["Fuse B → bus B", "Step-ups XL4–XL7 + modules F5–F9, ESP32 5V/VIN, both sensors' VCC", "≈ 6.2 A"],
                  ["GND bus (no fuse)", "Every XL6009 IN−, ESP32 GND, both sensors' GND", "–"],
                  ["Total", "", "≈ 11 A of 15 A"]], [40 * mm, 100 * mm, 30 * mm]),
           Spacer(1, 6)]
@@ -346,12 +403,12 @@ def build():
                  ["ESP32 DevKit V1 + terminal adapter", "1 (+1 spare)", "Runs everything"],
                  ["HC-SR04", "2 (+1 spare)", ""],
                  ["Resistors 1 kΩ and 2 kΩ", "2 each (+ spares)", "One divider per sensor. 2 × 1 kΩ = 2 kΩ"],
-                 ["XL6009 step-up", "9 (+1 spare)", "Not MT3608 (too weak)"],
+                 ["XL6009 step-up", "7 (have 7)", "XL3 and XL7 each feed 2 fans. Spares recommended. Not MT3608 (too weak)"],
                  ["MOSFET module, optocoupler type", "9 (+1 spare)", "Ask for AOD4184 or IRLR7843, not FR120N"],
                  ["E27 fans, converted", "9 (+2 spare)", "Same model so speeds match"],
                  ["S-75-5 PSU, 2 fuse holders, 10 A fuses", "1 / 2 / spares", "As in the wiring guide"],
                  ["UTP Cat5e solid core", "≈ 3 m", "One cable for both sensors"],
-                 ["Wago 221-415 / 221-413", "as needed", "Buses, signal GND, 9 × fan junctions"]],
+                 ["Wago 221-415 / 221-413", "as needed", "Buses, signal GND, fan junctions, shared step-up outputs"]],
                 [70 * mm, 35 * mm, 65 * mm]),
           P("<b>No longer needed:</b> NodeMCU boards, level shifters, breadboard, link cable.", small)]
 
@@ -416,6 +473,7 @@ def build():
                  ["<font name='Mono'>test</font>", "Run every fan in turn again (2 s each)"],
                  ["<font name='Mono'>test 3</font>", "Step fan 3 through 0 → 40 → 70 → 100 → 0 %. Use it to find MIN_RUN_PERCENT"],
                  ["<font name='Mono'>f3 60</font>", "Hold fan 3 at 60 % (f3 0 = off), ignoring its sensor. Use it to measure voltages"],
+                 ["<font name='Mono'>load 3</font>", "Run every fan on step-up XL3 (F3 + F4) at 100 %, to check a shared step-up under load. <font name='Mono'>load 7</font> = F8 + F9"],
                  ["<font name='Mono'>auto</font>", "All fans back to following their sensors"],
                  ["<font name='Mono'>status</font>", "Print the report now"],
                  ["<font name='Mono'>help</font>", "List the commands"]], [30 * mm, 140 * mm])]
@@ -434,6 +492,7 @@ def build():
               "Both 10 A fuses in place. Mains cover closed, earth connected.",
               "Continuity +5 V ↔ GND does NOT beep. No loose strands at screw terminals.",
               "Fan red → blue +, fan black → LOAD on every module.",
+              "XL3 and XL7 each feed two modules: both blue + on OUT+, both blue − on OUT−.",
               "Only 3.3 V or signal wires touch ESP32 GPIO pins. Both ECHO wires go through their divider.",
               "ESP32 GND → every module's green GND."]
     s += [Paragraph(c, bullet, bulletText="□") for c in checks]
@@ -443,6 +502,7 @@ def build():
              "Report says <b>Sensors working: 2 of 2</b>.",
              "Hand in front of sensor 1: <b>F1–F4</b> speed up together, F5–F9 stay off. Same for sensor 2 → <b>F5–F9</b>.",
              "Walk away past 50 cm: the group slows down and stops.",
+             "<font name='Mono'>load 3</font> and <font name='Mono'>load 7</font>: shared step-ups stay at 9 V or more and don't get too hot (section 4b).",
              "Wiggle-test the sensor cable and divider joints: no sensor turns UNSTABLE.",
              "Run 30 minutes, then touch-check modules, XL6009s and fan motors: only slightly warm."]
     s += [Paragraph(c, bullet, bulletText="□") for c in first]
@@ -455,6 +515,7 @@ def build():
           P("Change values in the config.h tab, then upload again."),
           table([["Setting", "Default", "Meaning"],
                  ["FAN_SENSOR[]", "0,0,0,0,1,1,1,1,1", "Which sensor each fan follows (0 = sensor 1, 1 = sensor 2). Change to regroup fans"],
+                 ["FAN_STEPUP[]", "1,2,3,3,4,5,6,7,7", "Which step-up feeds each fan (XL number). Shared step-ups start their fans further apart"],
                  ["START_STAGGER_MS", "150", "Delay between the fans of a group starting"],
                  ["DIST_OFF_CM / DIST_MAX_CM", "50 / 10", "Fan off / full-speed distance"],
                  ["MIN_RUN_PERCENT", "30", "Lowest running speed (measure with test N)"],

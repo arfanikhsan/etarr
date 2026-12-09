@@ -15,6 +15,8 @@ HC-SR04 #1 ─TRIG GPIO13 / ECHO ─[divider]─ GPIO34 ┐
 HC-SR04 #2 ─TRIG GPIO33 / ECHO ─[divider]─ GPIO35 ┘           (each fan: own XL6009 at 9.5 V + module)
 ```
 
+**7 step-ups for 9 fans:** F3 + F4 share step-up XL3, and F8 + F9 share XL7. Every fan still has its own MOSFET module. Two fans need about 2.5 A from the 5 V side, which is under the XL6009's 4 A limit. A whole group on one step-up would be too much.
+
 **No longer needed:** both NodeMCUs, the link cable, the level shifters and the breadboard behind the panel. The older NodeMCU code is still in git history if you ever need it.
 
 All code is in `esp32_main/`. Keep the 5 files together and open `esp32_main.ino`.
@@ -35,7 +37,7 @@ All code is in `esp32_main/`. Keep the 5 files together and open `esp32_main.ino
 | 48 → 10 cm | Faster the closer you stand, from `MIN_RUN_PERCENT` up |
 | 10 cm or less | 100 % |
 
-- The fans of a group start **150 ms apart**, not all at once. This is gentler on the power supply and fuses.
+- The fans of a group start **150 ms apart**, not all at once. This is gentler on the power supply and fuses. Fans that share a step-up start further apart (F4 after F3's kick, F9 after F8's), so a shared step-up never powers two start-up kicks at once.
 - Each fan starts with a 0.3 s kick, then ramps smoothly (about 1 s).
 - The fans only switch back on below 48 cm, so they don't flicker for someone standing at 50 cm.
 - The two sensors fire one after the other (60 ms apart), so they can't hear each other's echoes.
@@ -71,21 +73,23 @@ No 2 kΩ? Use two 1 kΩ in series. **Never connect ECHO straight to the ESP32.**
 
 ### Fans
 
-| Fan | ESP32 pin → module green PWM | Group | Power bus |
-|---|---|---|---|
-| F1 | GPIO16 | Sensor 1 | A |
-| F2 | GPIO17 | Sensor 1 | A |
-| F3 | GPIO18 | Sensor 1 | A |
-| F4 | GPIO19 | Sensor 1 | A |
-| F5 | GPIO21 | Sensor 2 | B |
-| F6 | GPIO22 | Sensor 2 | B |
-| F7 | GPIO23 | Sensor 2 | B |
-| F8 | **GPIO25** (new) | Sensor 2 | B |
-| F9 | **GPIO26** (new) | Sensor 2 | B |
+| Fan | ESP32 pin → module green PWM | Step-up | Group | Power bus |
+|---|---|---|---|---|
+| F1 | GPIO16 | XL1 | Sensor 1 | A |
+| F2 | GPIO17 | XL2 | Sensor 1 | A |
+| F3 | GPIO18 | **XL3 (shared)** | Sensor 1 | A |
+| F4 | GPIO19 | **XL3 (shared)** | Sensor 1 | A |
+| F5 | GPIO21 | XL4 | Sensor 2 | B |
+| F6 | GPIO22 | XL5 | Sensor 2 | B |
+| F7 | GPIO23 | XL6 | Sensor 2 | B |
+| F8 | **GPIO25** (new) | **XL7 (shared)** | Sensor 2 | B |
+| F9 | **GPIO26** (new) | **XL7 (shared)** | Sensor 2 | B |
 
-- Each fan keeps its own XL6009 (9.5 V) and MOSFET module, wired exactly as in the wiring guide: OUT+ and fan red → blue **+**, OUT− → blue **−**, fan black → **LOAD**.
+- Fans with their own step-up are wired exactly as in the wiring guide: XL6009 OUT+ and fan red → module blue **+**, OUT− → blue **−**, fan black → **LOAD**.
+- **Shared step-ups (XL3, XL7):** OUT+ → Wago → both modules' blue **+** and both fan reds. OUT− → Wago → both modules' blue **−**. Each fan black → its own module's **LOAD**. Use 20 AWG from OUT+ and OUT−.
+- **Check each shared step-up once:** type `load 3` (or `load 7`). Both of its fans run at 100%. OUT+ to OUT− should stay at **9 V or more**, and after 10 minutes the XL6009 may be warm but not too hot to touch. Type `auto` when done.
 - ESP32 **GND** goes to every module's green **GND**.
-- You need **9 MOSFET modules and 9 XL6009s, plus a spare of each**. That's 2 more of each than the 7-fan plan.
+- You need **9 MOSFET modules** (plus a spare) and the **7 XL6009s** you have. If you get 2 more XL6009s later, give F4 and F9 their own and set `FAN_STEPUP` to `1,2,3,4,5,6,7,8,9`.
 
 **Power check:** 9 fans × about 1.2 A at 5 V ≈ 11 A, within the S-75-5's 15 A.
 - **Bus A** (fuse A, 10 A) runs F1–F4, about 4.8 A.
@@ -133,6 +137,7 @@ Sensors working: 1 of 2. Type 'help' for fan tests.
 | `test` | Run every fan in turn again (2 s each) |
 | `test 3` | Step fan 3 through 0 → 40 → 70 → 100 → 0 % |
 | `f3 60` | Hold fan 3 at 60 % (`f3 0` = off), ignoring its sensor |
+| `load 3` | Run every fan on step-up XL3 (F3 + F4) at 100 %, to check a shared step-up. `load 7` = F8 + F9 |
 | `auto` | All fans back to following their sensors |
 | `status` | Print the report now |
 | `help` | List the commands |
@@ -143,6 +148,7 @@ Sensors working: 1 of 2. Type 'help' for fan tests.
 - [ ] `Sensors working: 2 of 2`.
 - [ ] Hand in front of sensor 1: **F1–F4** speed up together, F5–F9 stay off. Then the same for sensor 2 → **F5–F9**.
 - [ ] Walk away past 50 cm: the group slows down and stops.
+- [ ] `load 3` and `load 7`: the shared step-ups stay at 9 V or more and don't get too hot.
 - [ ] Wiggle-test the sensor cable and dividers: no sensor turns `UNSTABLE`.
 - [ ] Run 30 minutes, then touch-check the modules, XL6009s and fan motors: only slightly warm.
 
@@ -151,6 +157,7 @@ Sensors working: 1 of 2. Type 'help' for fan tests.
 | Setting | Default | Meaning |
 |---|---|---|
 | `FAN_SENSOR[]` | `0,0,0,0,1,1,1,1,1` | Which sensor each fan follows (0 = sensor 1, 1 = sensor 2). Change it to regroup fans |
+| `FAN_STEPUP[]` | `1,2,3,3,4,5,6,7,7` | Which step-up (XL number) feeds each fan |
 | `START_STAGGER_MS` | 150 | Delay between the fans of a group starting |
 | `DIST_OFF_CM` / `DIST_MAX_CM` | 50 / 10 | Fan off / full-speed distance |
 | `MIN_RUN_PERCENT` | 30 | Lowest running speed (from Stage 4) |
