@@ -25,6 +25,8 @@ struct FanControl {
   uint32_t kickUntil = 0;
   uint32_t lastSeenMs = 0; // last time someone was inside DIST_OFF_CM
   uint32_t lastMs = 0;
+  uint32_t startDelayMs = 0;  // wait this long before starting (staggers a group's fans)
+  uint32_t wantSince = 0;     // when the sensor first asked this fan to start
 
   static int distanceToPercent(float d) {
     if (d <= DIST_MAX_CM) return 100;
@@ -49,6 +51,14 @@ struct FanControl {
     else targetPct = distanceToPercent(d);
     int target = percentToDuty(targetPct);
 
+    if (!on) {                               // staggered start
+      if (target == 0) wantSince = 0;
+      else {
+        if (wantSince == 0) wantSince = now | 1;
+        if (now - wantSince < startDelayMs) return 0;
+      }
+    }
+
     if (!on && target > 0) {                 // start from standstill
       on = true;
       duty = target > percentToDuty(MIN_RUN_PERCENT) ? target : percentToDuty(MIN_RUN_PERCENT);
@@ -61,7 +71,7 @@ struct FanControl {
     else if (duty > target) duty = duty - step < target ? target : duty - step;
 
     if (target == 0 && duty < percentToDuty(MIN_RUN_PERCENT)) duty = 0;  // below stall: stop
-    if (duty == 0) { on = false; kickUntil = 0; }
+    if (duty == 0) { on = false; kickUntil = 0; wantSince = 0; }
 
     if (on && (int32_t)(kickUntil - now) > 0) return percentToDuty(KICK_PERCENT);
     return duty;

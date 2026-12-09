@@ -1,15 +1,17 @@
 /*
-  Breeze Point — ESP32 A (electronics box, on its terminal adapter)
-  Wiring guide sections 5–7. Sensors and fans only: no Wi-Fi yet.
+  Breeze Point — ESP32 (electronics box)
+  Plan: 2 HC-SR04 sensors wired straight to this ESP32, 9 fans in two groups.
 
-  - Receives sensor values from NodeMCU B1 (S1–S4, GPIO27) and B2 (S5–S7, GPIO32)
-  - Drives fans F1–F7 (GPIO16, 17, 18, 19, 21, 22, 23 -> MOSFET green PWM, 500 Hz)
-      distance >= 50 cm -> off,  <= 10 cm -> max,  in between -> faster when closer
+    Sensor 1 (TRIG GPIO13, ECHO GPIO34 via 1k/2k divider) -> F1–F4
+    Sensor 2 (TRIG GPIO33, ECHO GPIO35 via 1k/2k divider) -> F5–F9
+    F1..F9 = GPIO16, 17, 18, 19, 21, 22, 23, 25, 26 -> MOSFET green PWM (500 Hz)
+
+    distance >= 50 cm -> group off,  <= 10 cm -> max,  in between -> faster when closer
+    The fans of a group start 150 ms apart (gentler on the power supply).
 
   DEBUG (Serial Monitor, 115200 baud, line ending "New Line")
-  - Every 2 s: each link, each sensor (distance + working / not connected /
-    unstable) and each fan's speed.
-  - At power-on: fan test, F1..F7 one at a time at 100 % for 2 s each.
+  - Every 2 s: each sensor (distance + OK / not connected / unstable) and each fan's speed.
+  - At power-on: fan test, F1..F9 one at a time at 100 % for 2 s each.
     Watch each fan: that checks its MOSFET module, step-up and wiring.
   - Commands:
       test        run every fan in turn again
@@ -19,9 +21,8 @@
       status      print the report now
       help        list the commands
 
-  The ESP32 can't sense the MOSFET module electrically: it can only send the
-  PWM signal. The fan tests tell you which fan SHOULD be running, so you can
-  see at once which module, step-up or wire isn't working.
+  The ESP32 can't sense the MOSFET modules electrically: it only sends the PWM
+  signal. The fan tests tell you which fan SHOULD be running.
 
   Before uploading: set MIN_RUN_PERCENT in config.h; disconnect the red wire to
   5V/VIN before plugging in the laptop (keep GND). Board: "ESP32 Dev Module".
@@ -29,26 +30,20 @@
 
 #include <Arduino.h>
 #include "config.h"
-#include "link.h"
 #include "health.h"
+#include "sensors.h"
 #include "fan_control.h"
 
-// ---------- Sensors / link ----------
-Median3 dist[NUM_FANS];
-SensorHealth sensorHealth[NUM_FANS];
-uint32_t lastLineMs[2] = {0, 0};
-int32_t lastRound[2] = {-1, -1};
-uint32_t linesOk[2] = {0, 0};
-uint32_t linesBad = 0;
-uint32_t roundsMissed[2] = {0, 0};
-bool linkUp[2] = {false, false};
-bool linkWasUp[2] = {false, false};
-LineReader readers[2];
+// ---------- Sensors ----------
+Hcsr04 sensors[NUM_SENSORS];
+Median3 dist[NUM_SENSORS];
+SensorHealth sensorHealth[NUM_SENSORS];
+uint8_t nextSensor = 0;
 
 // ---------- Fans ----------
 FanControl fans[NUM_FANS];
-int manualPct[NUM_FANS] = {-1, -1, -1, -1, -1, -1, -1};  // -1 = follow sensor
-int outPct[NUM_FANS] = {0};                               // what each fan gets now
+int manualPct[NUM_FANS];   // -1 = follow sensor
+int outPct[NUM_FANS] = {0};
 
 enum TestMode { TEST_NONE, TEST_ALL, TEST_ONE };
 TestMode testMode = TEST_NONE;
@@ -76,30 +71,21 @@ void pwmWrite(uint8_t i, int duty) {
 #endif
 }
 
-// ---------- Link ----------
-void handleLine(const char* line, uint32_t now) {
-  if (line[0] != '$') return;            // NodeMCU debug text ('#') or boot noise: ignore
-  LinkMsg m;
-  if (!parseLinkLine(line, m)) { linesBad++; return; }
-  uint8_t b = m.board - 1;               // mapped by the ID in the message, so swapped
-  uint8_t first = (b == 0) ? 0 : 4;      // link wires still go to the right fans
-  for (uint8_t i = 0; i < m.count; i++) {
-    dist[first + i].add(m.cm[i]);
-    sensorHealth[first + i].add(m.cm[i]);
+// Fresh fan state; fans in a group get staggered start delays
+void resetFans() {
+  uint8_t posInGroup[NUM_SENSORS] = {0};
+  for (uint8_t i = 0; i < NUM_FANS; i++) {
+    fans[i] = FanControl();
+    fans[i].startDelayMs = START_STAGGER_MS * posInGroup[FAN_SENSOR[i]]++;
   }
-  if (lastRound[b] >= 0) {
-    uint16_t gap = (uint16_t)(m.round - (uint16_t)lastRound[b]);
-    if (gap > 1 && gap < 1000) roundsMissed[b] += gap - 1;
-  }
-  lastRound[b] = m.round;
-  lastLineMs[b] = now;
-  linesOk[b]++;
 }
 
-void readLink(HardwareSerial& port, LineReader& rd, uint32_t now) {
-  while (port.available()) {
-    if (rd.feed((char)port.read())) handleLine(rd.buf, now);
-  }
+// "F1-F4" for sensor s
+void groupName(uint8_t s, char* out, size_t n) {
+  int first = -1, last = -1;
+  for (uint8_t i = 0; i < NUM_FANS; i++) if (FAN_SENSOR[i] == s) { if (first < 0) first = i; last = i; }
+  if (first < 0) snprintf(out, n, "no fans");
+  else snprintf(out, n, "F%d-F%d", first + 1, last + 1);
 }
 
 // ---------- Report ----------
@@ -109,40 +95,32 @@ void printStatus(uint32_t now) {
   else if (testMode == TEST_ONE) Serial.printf("FAN TEST F%u\n", testFan + 1);
   else Serial.println("running");
 
-  for (uint8_t b = 0; b < 2; b++) {
-    Serial.printf("Link B%u -> GPIO%u: ", b + 1, b == 0 ? LINK_B1_RX_PIN : LINK_B2_RX_PIN);
-    if (linkUp[b]) Serial.printf("OK (%lu lines, %lu missed)\n", (unsigned long)linesOk[b], (unsigned long)roundsMissed[b]);
-    else if (lastLineMs[b] == 0) Serial.printf("NOTHING RECEIVED: check NodeMCU B%u power, its TX wire, shared GND\n", b + 1);
-    else Serial.printf("LOST %lu s ago: check link cable and NodeMCU B%u\n", (unsigned long)((now - lastLineMs[b]) / 1000), b + 1);
-  }
-  if (linesBad) Serial.printf("Corrupted lines: %lu (if this keeps rising: loose link wire or GND)\n", (unsigned long)linesBad);
-
   uint8_t working = 0;
-  for (uint8_t i = 0; i < NUM_FANS; i++) {
-    uint8_t b = i < 4 ? 0 : 1;
-    char d[12];
-    float v = sensorHealth[i].last;
-    if (linkUp[b] && v > 0) snprintf(d, sizeof(d), "%5.1f cm", v);
+  for (uint8_t s = 0; s < NUM_SENSORS; s++) {
+    char d[12], g[12];
+    float v = sensorHealth[s].last;
+    if (v > 0) snprintf(d, sizeof(d), "%5.1f cm", v);
     else strcpy(d, "   --   ");
-    const char* mode = manualPct[i] >= 0 ? " (manual)" : (testMode != TEST_NONE ? " (test)" : "");
-    Serial.printf("S%u %s  F%u %3d%%%-9s | ", i + 1, d, i + 1, outPct[i], mode);
-    if (!linkUp[b]) Serial.printf("unknown: link B%u down\n", b + 1);
-    else {
-      Serial.println(sensorHealth[i].text());
-      if (sensorHealth[i].get() == H_WORKING) working++;
-    }
+    groupName(s, g, sizeof(g));
+    Serial.printf("Sensor %u (TRIG %u, ECHO %u)  %s  -> %s | %s\n", s + 1, TRIG_PINS[s], ECHO_PINS[s],
+                  d, g, sensorHealth[s].text());
+    if (sensorHealth[s].get() == H_WORKING) working++;
   }
-  Serial.printf("Sensors working: %u of %u. Type 'help' for fan tests.\n", working, NUM_FANS);
+  Serial.print("Fans:");
+  for (uint8_t i = 0; i < NUM_FANS; i++) {
+    if (i > 0 && FAN_SENSOR[i] != FAN_SENSOR[i - 1]) Serial.print("  |");
+    Serial.printf("  F%u %d%%%s", i + 1, outPct[i], manualPct[i] >= 0 ? "(m)" : "");
+  }
+  Serial.printf("\nSensors working: %u of %u. Type 'help' for fan tests.\n", working, NUM_SENSORS);
 }
 
 // ---------- Fan tests and manual control ----------
 void announceTestStep() {
-  if (testMode == TEST_ALL) {
+  if (testMode == TEST_ALL)
     Serial.printf(">> TEST: F%u (GPIO%u) at 100%% for %lu s. ONLY fan %u should spin now.\n",
                   testFan + 1, FAN_PINS[testFan], (unsigned long)(TEST_STEP_MS / 1000), testFan + 1);
-  } else if (testMode == TEST_ONE) {
+  else if (testMode == TEST_ONE)
     Serial.printf(">> TEST: F%u (GPIO%u) at %d%%\n", testFan + 1, FAN_PINS[testFan], ONE_FAN_STEPS[testStep]);
-  }
 }
 
 void startTest(TestMode mode, uint8_t fan, uint32_t now) {
@@ -159,11 +137,11 @@ void startTest(TestMode mode, uint8_t fan, uint32_t now) {
 
 void endTest() {
   testMode = TEST_NONE;
-  for (uint8_t i = 0; i < NUM_FANS; i++) fans[i] = FanControl();  // fresh start, fans follow sensors
+  resetFans();
   Serial.println(">> Fan test done. Fans follow their sensors again.");
 }
 
-// Percent for fan i while a test runs
+// Percent for fan i while a test runs (-1 = test just ended)
 int testPercent(uint8_t i, uint32_t now) {
   if (now - testStepStart >= TEST_STEP_MS) {
     testStepStart = now;
@@ -191,7 +169,8 @@ void handleCommand(char* cmd, uint32_t now) {
     Serial.printf(">> F%u (GPIO%u) held at %d%%. Type 'auto' to release.\n", a, FAN_PINS[a - 1], b);
   } else if (strcmp(cmd, "auto") == 0) {
     if (testMode != TEST_NONE) endTest();
-    for (uint8_t i = 0; i < NUM_FANS; i++) { manualPct[i] = -1; fans[i] = FanControl(); }
+    for (uint8_t i = 0; i < NUM_FANS; i++) manualPct[i] = -1;
+    resetFans();
     Serial.println(">> All fans follow their sensors.");
   } else if (strcmp(cmd, "status") == 0) {
     printStatus(now);
@@ -214,41 +193,44 @@ void readCommands(uint32_t now) {
 // ---------- Setup / loop ----------
 void setup() {
   Serial.begin(115200);
-  for (uint8_t i = 0; i < NUM_FANS; i++) { pwmSetup(i); pwmWrite(i, 0); }
-  Serial1.begin(LINK_BAUD, SERIAL_8N1, LINK_B1_RX_PIN, -1);  // receive only
-  Serial2.begin(LINK_BAUD, SERIAL_8N1, LINK_B2_RX_PIN, -1);
+  for (uint8_t i = 0; i < NUM_FANS; i++) { pwmSetup(i); pwmWrite(i, 0); manualPct[i] = -1; }
+  for (uint8_t s = 0; s < NUM_SENSORS; s++) {
+    sensors[s].trig = TRIG_PINS[s];
+    sensors[s].echo = ECHO_PINS[s];
+    sensors[s].begin();
+  }
+  resetFans();
   delay(300);
-  Serial.println("\nBreeze Point ESP32 A (sensors + fans). Type 'help' for fan tests.");
+  Serial.println("\nBreeze Point ESP32: 2 sensors, 9 fans. Type 'help' for fan tests.");
   if (STARTUP_FAN_TEST) startTest(TEST_ALL, 0, millis());
 }
 
 void loop() {
   uint32_t now = millis();
-  readLink(Serial1, readers[0], now);
-  readLink(Serial2, readers[1], now);
   readCommands(now);
 
+  // Sensors fire one after the other
+  static uint32_t lastSensor = 0;
+  if (now - lastSensor >= SENSOR_SLOT_MS) {
+    lastSensor = now;
+    float v = sensors[nextSensor].read();
+    dist[nextSensor].add(v);
+    sensorHealth[nextSensor].add(v);
+    nextSensor = (nextSensor + 1) % NUM_SENSORS;
+    now = millis();
+  }
+
+  // Fans
   static uint32_t lastControl = 0;
   if (now - lastControl >= 20) {
     lastControl = now;
-    for (uint8_t b = 0; b < 2; b++) {
-      linkUp[b] = lastLineMs[b] && now - lastLineMs[b] < LINK_TIMEOUT_MS;
-      if (linkUp[b] != linkWasUp[b]) {
-        Serial.printf(">> Link B%u %s\n", b + 1, linkUp[b] ? "connected" : "LOST: its fans are off");
-        linkWasUp[b] = linkUp[b];
-        if (!linkUp[b]) for (uint8_t i = (b ? 4 : 0); i < (b ? 7 : 4); i++) sensorHealth[i].clear();
-      }
-    }
-
     for (uint8_t i = 0; i < NUM_FANS; i++) {
-      bool ok = linkUp[i < 4 ? 0 : 1];
-      float d = ok ? dist[i].get() : -1;
-      int autoDuty = fans[i].update(d, ok, now);  // keep the sensor logic running in every mode
+      int autoDuty = fans[i].update(dist[FAN_SENSOR[i]].get(), true, now);
       int duty;
       int tp = testMode != TEST_NONE ? testPercent(i, now) : -1;
-      if (tp >= 0)               duty = percentToDuty(tp);
+      if (tp >= 0)                duty = percentToDuty(tp);
       else if (manualPct[i] >= 0) duty = percentToDuty(manualPct[i]);
-      else                       duty = autoDuty;
+      else                        duty = autoDuty;
       pwmWrite(i, duty);
       outPct[i] = dutyToPercent(duty);
     }

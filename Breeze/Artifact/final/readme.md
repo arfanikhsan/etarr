@@ -1,142 +1,160 @@
-# Breeze Point: final code (ESP32 A + NodeMCU B1/B2), sensors and fans
+# Breeze Point: final code, 2 sensors and 9 fans
 
-Code for the final installation in [`../../wiring_guide.md`](../../wiring_guide.md): 7 HC-SR04 sensors driving 7 fans. **No Wi-Fi or data upload yet**: this version only makes the sensors control the fans.
+**New, simpler plan:** two HC-SR04 sensors wired straight to the ESP32. Each sensor controls a group of fans:
 
-```
-HC-SR04 S1–S4 ─► NodeMCU B1 ─TX─► GPIO27 ┐
-HC-SR04 S5–S7 ─► NodeMCU B2 ─TX─► GPIO32 ┴► ESP32 A ─PWM─► MOSFET F1–F7 ─► fans
-```
-
-| Folder | Upload to | What it does |
+| Sensor | Controls | When someone stands in front |
 |---|---|---|
-| `nodemcu_sensors/` | NodeMCU B1 **and** B2 (same code, change `BOARD_ID`) | Reads its sensors one at a time (60 ms each) and sends the distances to ESP32 A as one text line per round |
-| `esp32_main/` | ESP32 A (electronics box) | Sets each fan's speed from its sensor |
+| **Sensor 1** | **F1–F4** (4 fans) | All 4 fans follow sensor 1's distance |
+| **Sensor 2** | **F5–F9** (5 fans) | All 5 fans follow sensor 2's distance |
+
+```
+HC-SR04 #1 ─TRIG GPIO13 / ECHO ─[divider]─ GPIO34 ┐
+                                                  ├─► ESP32 ─PWM─► 9 × MOSFET module ─► F1–F9
+HC-SR04 #2 ─TRIG GPIO33 / ECHO ─[divider]─ GPIO35 ┘           (each fan: own XL6009 at 9.5 V + module)
+```
+
+**No longer needed:** both NodeMCUs, the link cable, the level shifters and the breadboard behind the panel. The older NodeMCU code is still in git history if you ever need it.
+
+All code is in `esp32_main/`. Keep the 5 files together and open `esp32_main.ino`.
+
+| File | What it is |
+|---|---|
+| `esp32_main.ino` | Main program (open this one) |
+| `config.h` | Pins, fan groups, settings |
+| `sensors.h` | Reads an HC-SR04 and says why when it can't |
+| `health.h` | Turns the last 8 readings into OK / unstable / not connected |
+| `fan_control.h` | Distance → fan speed |
 
 ## What it does
 
-Each fan follows its own sensor: S1 → F1 … S7 → F7.
-
-| Distance | Fan |
+| Distance to a sensor | Its fan group |
 |---|---|
 | 50 cm or more | Off |
 | 48 → 10 cm | Faster the closer you stand, from `MIN_RUN_PERCENT` up |
 | 10 cm or less | 100 % |
 
-- The fan only switches back on below 48 cm, so it doesn't flicker for someone standing at 50 cm.
-- Speed changes ramp over about 1 s. Each fan starts with a 0.3 s full-power kick so it doesn't stall.
-- Each distance is the middle value of the last 3 readings, which filters out spikes and single missed echoes.
-- If a NodeMCU goes silent for 2 s (link cable unplugged, board crashed), its fans switch off.
+- The fans of a group start **150 ms apart**, not all at once. This is gentler on the power supply and fuses.
+- Each fan starts with a 0.3 s kick, then ramps smoothly (about 1 s).
+- The fans only switch back on below 48 cm, so they don't flicker for someone standing at 50 cm.
+- The two sensors fire one after the other (60 ms apart), so they can't hear each other's echoes.
 
-## Setup, step by step
+## Wiring
 
-### 1. Arduino IDE
+### Sensors
 
-Preferences → Additional boards manager URLs, add both:
-
-```
-https://espressif.github.io/arduino-esp32/package_esp32_index.json
-https://arduino.esp8266.com/stable/package_esp8266com_index.json
-```
-
-Then Boards Manager → install **esp32 by Espressif** (2.x or 3.x) and **esp8266 by ESP8266 Community**. No extra libraries needed.
-
-### 2. NodeMCU B1 and B2
-
-1. Open `nodemcu_sensors/nodemcu_sensors.ino`.
-2. Board: **NodeMCU 1.0 (ESP-12E Module)**.
-3. Set `#define BOARD_ID 1`, upload to **B1**. Label the board.
-4. Set `#define BOARD_ID 2`, upload to **B2**. Label the board.
-
-If uploading to B1 fails, unplug the jumper on **RX** (LV4 of LS1) during the upload, because B1 uses RX as S4's ECHO input. If Windows says "A device attached to the system is not functioning", roll the CH340 USB driver back to an older version (3.4 or 3.5).
-
-**Check the sensors on the NodeMCU itself:** keep it on USB, Serial Monitor at **9600** baud. It shows one sensor per line, all of them about once a second, plus a summary. Sensors that aren't plugged in are reported too, so it works with just one sensor attached:
-
-```
-# S1 (TRIG D0, ECHO D1)  42.3 cm   OK
-# S2 (TRIG D6, ECHO D2)  --        OK, nothing in front
-# S3 (TRIG D7, ECHO D5)  --        NOT CONNECTED: no reply. Check 5V, GND, TRIG, ECHO
-# S4 (TRIG D8, ECHO RX)  --        NOT CONNECTED: ECHO always HIGH. Unplugged/ECHO loose
-# B1: 2 of 4 sensors working (S1 S2)
-$B1,57,42.3,-1,-2,-3*5A
-```
-
-The `$` lines are what ESP32 A reads; the `#` lines are just for you (set `#define DEBUG 0` to turn them off).
-
-| Message | Meaning | What to check |
+| HC-SR04 pin | Sensor 1 | Sensor 2 |
 |---|---|---|
-| `42.3 cm   OK` | Working | Hold a book at 20 / 50 / 100 cm and compare with a tape measure |
-| `OK, nothing in front` | Working, nothing within about 4 m | Put your hand in front: a distance should appear |
-| `NOT CONNECTED: no reply` | Sensor never answered | Sensor 5 V and GND, TRIG wire, ECHO wire, level shifter LV/HV/GND |
-| `NOT CONNECTED: ECHO always HIGH` | ECHO input stuck high | Sensor unplugged at a level shifter channel, or ECHO wire loose. If everything is plugged in: unplug the sensor's 5 V for a moment (the sensor can freeze) |
-| `UNSTABLE: drops out` | Works, but fails now and then | Loose jumper or breadboard contact: wiggle-test the wires |
+| VCC | +5 V (bus B, or ESP32 5V/VIN) | +5 V |
+| GND | GND | GND |
+| TRIG | **GPIO13**, direct | **GPIO33**, direct |
+| ECHO | **divider → GPIO34** | **divider → GPIO35** |
 
-### 3. ESP32 A
+**Divider, one per sensor (ECHO is 5 V, the ESP32 takes 3.3 V):**
 
-1. In `esp32_main/config.h`, set `MIN_RUN_PERCENT` to the lowest % where your fans kept turning in the Stage 4 test.
-2. Board: **ESP32 Dev Module**. **Disconnect the red wire to 5V/VIN first** (keep GND), then plug in USB and upload.
-3. Open the Serial Monitor at **115200** baud, with the line ending set to **New Line**.
+```
+ECHO ──[ 1 kΩ ]──┬──► GPIO34 (sensor 1) / GPIO35 (sensor 2)
+                 └──[ 2 kΩ ]──► GND
+```
 
-**At power-on, the fan test runs:** F1 to F7 one at a time, each at 100% for 2 s, with a message naming the fan that should be spinning. If a fan stays still when its turn comes:
+No 2 kΩ? Use two 1 kΩ in series. **Never connect ECHO straight to the ESP32.** Put the dividers in the electronics box, at the ESP32 end of the sensor cable. Solder them and cover them with heat-shrink.
 
-- **MOSFET module LED off:** the signal isn't arriving. Check the yellow PWM wire and the green GND to the ESP32.
+**One UTP cable carries both sensors** (same colour map as the wiring guide):
+
+| UTP wire | Sensor 1 | UTP wire | Sensor 2 |
+|---|---|---|---|
+| orange | VCC | blue | VCC |
+| white-orange | GND | white-blue | GND |
+| green | TRIG | brown | TRIG |
+| white-green | ECHO | white-brown | ECHO |
+
+### Fans
+
+| Fan | ESP32 pin → module green PWM | Group | Power bus |
+|---|---|---|---|
+| F1 | GPIO16 | Sensor 1 | A |
+| F2 | GPIO17 | Sensor 1 | A |
+| F3 | GPIO18 | Sensor 1 | A |
+| F4 | GPIO19 | Sensor 1 | A |
+| F5 | GPIO21 | Sensor 2 | B |
+| F6 | GPIO22 | Sensor 2 | B |
+| F7 | GPIO23 | Sensor 2 | B |
+| F8 | **GPIO25** (new) | Sensor 2 | B |
+| F9 | **GPIO26** (new) | Sensor 2 | B |
+
+- Each fan keeps its own XL6009 (9.5 V) and MOSFET module, wired exactly as in the wiring guide: OUT+ and fan red → blue **+**, OUT− → blue **−**, fan black → **LOAD**.
+- ESP32 **GND** goes to every module's green **GND**.
+- You need **9 MOSFET modules and 9 XL6009s, plus a spare of each**. That's 2 more of each than the 7-fan plan.
+
+**Power check:** 9 fans × about 1.2 A at 5 V ≈ 11 A, within the S-75-5's 15 A.
+- **Bus A** (fuse A, 10 A) runs F1–F4, about 4.8 A.
+- **Bus B** (fuse B, 10 A) runs F5–F9 plus the ESP32 and sensors, about 6.2 A.
+- Both fuses stay well under 10 A.
+
+## Setup
+
+1. Arduino IDE → Boards Manager → install **esp32 by Espressif** (2.x or 3.x). No extra libraries.
+2. In `config.h`, set `MIN_RUN_PERCENT` to the lowest % where your fans kept turning in the Stage 4 test. The command `test 1` helps find it.
+3. Board: **ESP32 Dev Module**. **Disconnect the red wire to 5V/VIN first** (keep GND), then plug in USB and upload.
+4. Open the Serial Monitor at **115200** baud, with the line ending set to **New Line**.
+
+## Debugging
+
+**At power-on, the fan test runs:** F1 to F9 one at a time at 100% for 2 s each, with a message naming the fan that should spin. If a fan stays still on its turn:
+
+- **Module LED off:** the signal isn't arriving. Check the yellow PWM wire and the green GND to the ESP32.
 - **Module LED on, fan still:** power side. Check 9.5 V on blue + / −, fan red → +, fan black → LOAD.
 
-The ESP32 can't sense the MOSFET modules electrically (it only sends the PWM signal), so the test shows which fan *should* run and you check by eye. Set `STARTUP_FAN_TEST = false` in `config.h` to skip it.
+The ESP32 can't sense the modules electrically (it only sends the PWM signal), so you check by eye. Set `STARTUP_FAN_TEST = false` in `config.h` to skip the test.
 
-**Every 2 s it prints a full report:**
+**Every 2 s it prints a report:**
 
 ```
-==== 42 s ==== running
-Link B1 -> GPIO27: OK (170 lines, 0 missed)
-Link B2 -> GPIO32: NOTHING RECEIVED: check NodeMCU B2 power, its TX wire, shared GND
-S1  42.3 cm  F1  43%          | OK
-S2    --     F2   0%          | OK, nothing in front
-S3    --     F3   0%          | NOT CONNECTED: no reply. Check 5V, GND, TRIG and ECHO wires
-S4    --     F4   0%          | NOT CONNECTED: ECHO always HIGH. Sensor unplugged or ECHO wire loose
-S5    --     F5   0%          | unknown: link B2 down
-...
-Sensors working: 2 of 7. Type 'help' for fan tests.
+==== 24 s ==== running
+Sensor 1 (TRIG 13, ECHO 34)   30.0 cm  -> F1-F4 | OK
+Sensor 2 (TRIG 33, ECHO 35)     --     -> F5-F9 | NOT CONNECTED: no reply. Check sensor 5V, GND, TRIG, ECHO and the divider
+Fans:  F1 65%  F2 65%  F3 65%  F4 65%  |  F5 0%  F6 0%  F7 0%  F8 0%  F9 0%
+Sensors working: 1 of 2. Type 'help' for fan tests.
 ```
+
+| Sensor message | Meaning | What to check |
+|---|---|---|
+| `30.0 cm  OK` | Working | Hold a book at 20 / 50 / 100 cm and compare with a tape measure |
+| `OK, nothing in front` | Working, nothing within about 4 m | Put your hand in front: a distance should appear |
+| `NOT CONNECTED: no reply` | Sensor never answered | Sensor 5 V and GND, TRIG wire, ECHO wire, the divider's resistors |
+| `NOT CONNECTED: ECHO always HIGH` | ECHO input stuck high | ECHO wire and divider. If all is plugged in, unplug the sensor's 5 V for a moment (it can freeze) |
+| `UNSTABLE: drops out` | Works but fails now and then | Loose wire: wiggle-test the cable and the divider joints |
 
 **Commands** (type in the Serial Monitor, press Enter):
 
 | Command | What it does |
 |---|---|
 | `test` | Run every fan in turn again (2 s each) |
-| `test 3` | Step fan 3 through 0 → 40 → 70 → 100 → 0 % (2 s each). Use it to find `MIN_RUN_PERCENT` |
+| `test 3` | Step fan 3 through 0 → 40 → 70 → 100 → 0 % |
 | `f3 60` | Hold fan 3 at 60 % (`f3 0` = off), ignoring its sensor |
 | `auto` | All fans back to following their sensors |
 | `status` | Print the report now |
 | `help` | List the commands |
 
-### 4. First power-on checks
+## First power-on checks
 
-- [ ] Fan test at power-on: each fan spins when it's named, and only that one.
-- [ ] Report says `Link B1 ... OK` and `Link B2 ... OK`.
-- [ ] Hand in front of each sensor in turn: its line shows the distance, and **the matching fan** speeds up. If the wrong fan moves, the sensor cables are swapped.
-- [ ] `Sensors working: 7 of 7`, and `missed` / `Corrupted lines` stay at or near 0.
-- [ ] Wiggle-test the breadboard wires: no sensor turns `UNSTABLE`.
-- [ ] Run 30 minutes, then touch-check the MOSFET modules, XL6009s and fan motors: only slightly warm.
+- [ ] Fan test: each fan spins when it's named, and only that one.
+- [ ] `Sensors working: 2 of 2`.
+- [ ] Hand in front of sensor 1: **F1–F4** speed up together, F5–F9 stay off. Then the same for sensor 2 → **F5–F9**.
+- [ ] Walk away past 50 cm: the group slows down and stops.
+- [ ] Wiggle-test the sensor cable and dividers: no sensor turns `UNSTABLE`.
+- [ ] Run 30 minutes, then touch-check the modules, XL6009s and fan motors: only slightly warm.
 
 ## Settings (`esp32_main/config.h`)
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `FAN_SENSOR[]` | `0,0,0,0,1,1,1,1,1` | Which sensor each fan follows (0 = sensor 1, 1 = sensor 2). Change it to regroup fans |
+| `START_STAGGER_MS` | 150 | Delay between the fans of a group starting |
 | `DIST_OFF_CM` / `DIST_MAX_CM` | 50 / 10 | Fan off / full-speed distance |
 | `MIN_RUN_PERCENT` | 30 | Lowest running speed (from Stage 4) |
 | `KICK_PERCENT` / `KICK_MS` | 100 / 300 | Start-up kick (0 = off) |
 | `RAMP_MS_FULL` | 1500 | Time for a 0 → 100 % change |
-| `NO_PERSON_HOLD_MS` | 1000 | Fan keeps its speed this long when the sensor briefly loses the person |
+| `NO_PERSON_HOLD_MS` | 1000 | Fans keep their speed this long when the sensor briefly loses the person |
 | `PWM_FREQ` | 500 | Keep 500–1000 Hz (slow optocoupler) |
-| `LINK_TIMEOUT_MS` | 2000 | NodeMCU silent this long → its fans off |
 | `STARTUP_FAN_TEST` | true | Run every fan in turn at power-on |
-| `TEST_STEP_MS` | 2000 | Length of each fan / step in a test |
-| `STATUS_EVERY_MS` | 2000 | How often the full report prints |
-
-## Link format (NodeMCU → ESP32)
-
-```
-$B1,1234,45.2,-1,-2,-3*5A\n
-```
-
-Board ID, round counter, one value per sensor (distance in cm; `-1` = nothing in front, `-2` = no reply / not connected, `-3` = ECHO stuck HIGH), then an XOR checksum of everything between `$` and `*`. 9600 baud. ESP32 A ignores the `#` debug lines and any line with a wrong checksum (e.g. the NodeMCU's boot noise) and maps sensors by the board ID in the line, so swapping the blue and white-blue wires does no harm.
+| `TEST_STEP_MS` / `STATUS_EVERY_MS` | 2000 / 2000 | Test step length / report interval |
