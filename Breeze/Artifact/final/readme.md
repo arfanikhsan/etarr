@@ -57,6 +57,16 @@ Fans:  F1 76%  F2 76%  F3 76%  F4 76%  |  F5 0%  F6 0%  F7 0%  F8 0%  F9 0%
 
 If a fan stays still during the fan test: **module LED off** means check the PWM wire and the green GND to the ESP32. **Module LED on** means check 5 V on blue + / −, fan red → blue +, fan black → LOAD.
 
+## Live data over Wi-Fi (optional)
+
+`esp32_live/` is the same exhibition code plus a live data sender: every 50 ms it sends distances, fan speeds and sensor status to your own server, which shows them on a live web page.
+
+- `esp32_main/` is unchanged. Use it when you don't need live data.
+- `esp32_live/esp32_live.ino` = the exhibition code with only 2 added lines (marked `LIVE`).
+- `esp32_live/live_sender.h` = all the Wi-Fi code. It runs on the ESP32's other core, so the fans keep working even when Wi-Fi or the server is down.
+- `esp32_live/secrets_example.h` → copy it, rename the copy to `secrets.h`, then fill in your Wi-Fi and server. `secrets.h` is never uploaded to GitHub.
+- `server/` = the server and the web page. Setup steps are in [`server/README.md`](server/README.md).
+
 ## Settings (top of the file)
 
 | Setting | Default | Meaning |

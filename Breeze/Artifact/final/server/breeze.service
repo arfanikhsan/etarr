@@ -1,0 +1,21 @@
+# Keeps the Breeze Point server running on a Linux server: starts it at boot, restarts it if it stops.
+# Install: see README.md, step "Keep it running".
+[Unit]
+Description=Breeze Point live server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/breeze
+ExecStart=/usr/bin/node server.js
+# Change the key: the same text as LIVE_KEY in the ESP32's secrets.h
+Environment=BREEZE_KEY=change-this-to-something-random
+Environment=TZ=Asia/Jakarta
+Environment=HTTP_PORT=8080
+Environment=UDP_PORT=4210
+User=breeze
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

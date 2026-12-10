@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breeze Point · live</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#dde3e8; --bg:#f6f8f9; --card:#fff;
+          --s1:#0f6e8c; --s2:#d9730d; --ok:#1e9e3e; --bad:#d62728; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 40px; }
+  header { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:18px; }
+  h1 { margin:0; font-size:28px; letter-spacing:-0.02em; }
+  .sub { color:var(--muted); font-size:14px; margin-top:2px; }
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:var(--card);
+          border:1px solid var(--line); font-size:13px; font-weight:600; white-space:nowrap; }
+  .pill i { width:9px; height:9px; border-radius:50%; background:#aab2ba; }
+  .pill.live i { background:var(--ok); box-shadow:0 0 0 4px rgba(30,158,62,.15); animation:pulse 1.6s infinite; }
+  .pill.off i { background:var(--bad); }
+  @keyframes pulse { 50% { box-shadow:0 0 0 7px rgba(30,158,62,0); } }
+  .zones { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width: 720px) { .zones { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+  .zone-head { display:flex; align-items:center; gap:8px; }
+  .zone-head h2 { margin:0; font-size:16px; }
+  .tag { font-size:12px; color:var(--muted); }
+  .badge { margin-left:auto; font-size:11px; font-weight:700; padding:3px 8px; border-radius:6px; background:#eef1f3; color:var(--muted); }
+  .badge.ok { background:#e6f5ea; color:var(--ok); } .badge.bad { background:#fdecea; color:var(--bad); }
+  .big { display:flex; align-items:baseline; gap:6px; margin:10px 0 4px; }
+  .dist { font-size:48px; font-weight:700; font-variant-numeric:tabular-nums; letter-spacing:-0.02em; }
+  .unit { color:var(--muted); font-size:16px; }
+  .track { position:relative; height:10px; border-radius:5px; background:#eef1f3; margin:10px 0 4px; }
+  .band { position:absolute; top:0; bottom:0; left:10%; width:40%; border-radius:5px; opacity:.18; }
+  .marker { position:absolute; top:-5px; width:4px; height:20px; border-radius:2px; transform:translateX(-2px); transition:left .05s linear; }
+  .scale { position:relative; height:14px; font-size:11px; color:var(--muted); }
+  .scale span { position:absolute; transform:translateX(-50%); }
+  .scale span:first-child { transform:none; } .scale span:last-child { right:0; transform:none; }
+  .dist.none { color:#c3cad1; }
+  .speed { margin-top:12px; font-size:14px; color:var(--muted); }
+  .speed b { font-size:22px; color:var(--ink); font-variant-numeric:tabular-nums; }
+  .fans { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .fan { text-align:center; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .fan svg { width:46px; height:46px; display:block; }
+  .fan.testing svg circle.ring { stroke:var(--bad); stroke-width:3; }
+  .chart { margin-top:14px; }
+  .chart h3, .stats h3 { margin:0 0 8px; font-size:14px; }
+  canvas { width:100%; height:180px; display:block; }
+  .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); margin-top:6px; }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:middle; margin-right:5px; }
+  .stats { margin-top:14px; display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+  @media (max-width: 720px) { .stats { grid-template-columns:1fr 1fr; } }
+  .stat .v { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .stat .k { font-size:12px; color:var(--muted); margin-top:2px; }
+  footer { margin-top:16px; font-size:12px; color:var(--muted); display:flex; gap:16px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Breeze Point</h1>
+      <div class="sub">Live from the installation · 8 Tahun Ibu Arsitek</div>
+    </div>
+    <span class="pill" id="pill"><i></i><span id="pillText">connecting…</span></span>
+  </header>
+
+  <div class="zones" id="zones"></div>
+
+  <section class="card chart">
+    <h3>Distance, last 15 seconds <span class="tag">(closer = higher)</span></h3>
+    <canvas id="chart"></canvas>
+    <div class="legend"><span><i style="background:var(--s1)"></i>Sensor 1</span><span><i style="background:var(--s2)"></i>Sensor 2</span>
+      <span>shaded: 10–50 cm, where the fans react</span></div>
+  </section>
+
+  <section class="stats">
+    <div class="card stat"><div class="v" id="vTotal">0</div><div class="k">visitors today</div></div>
+    <div class="card stat"><div class="v" id="vSplit">0 · 0</div><div class="k">sensor 1 · sensor 2</div></div>
+    <div class="card stat"><div class="v" id="vAvg">0 s</div><div class="k">average time in front</div></div>
+    <div class="card stat"><div class="v" id="vLong">0 s</div><div class="k">longest stay today</div></div>
+  </section>
+
+  <footer><span id="fRate">— updates/s</span><span id="fSignal">Wi-Fi —</span><span id="fViewers">— watching</span><span id="fTest"></span></footer>
+</main>
+
+<script>
+const ZONES = [{ name: "Sensor 1", fans: [0, 1, 2, 3], color: "var(--s1)", hex: "#0f6e8c" },
+               { name: "Sensor 2", fans: [4, 5, 6, 7, 8], color: "var(--s2)", hex: "#d9730d" }];
+const STATUS = ["OK", "nothing in front", "NOT CONNECTED", "ECHO stuck"];
+const $ = (id) => document.getElementById(id);
+const fanSvg = `<svg viewBox="-25 -25 50 50"><circle class="ring" r="23" fill="none" stroke="#dde3e8" stroke-width="2"/>
+  <g class="rotor">${[0, 120, 240].map((a) => `<path transform="rotate(${a})" d="M0,-3 C6,-8 8,-18 2,-21 C-3,-20 -4,-10 0,-3Z" fill="currentColor"/>`).join("")}
+  <circle r="4" fill="currentColor"/></g></svg>`;
+
+// Build the two zone cards
+const ui = ZONES.map((z, i) => {
+  const el = document.createElement("section");
+  el.className = "card";
+  el.innerHTML = `<div class="zone-head"><h2>${z.name}</h2><span class="tag">F${z.fans[0] + 1}–F${z.fans.at(-1) + 1}</span><span class="badge">—</span></div>
+    <div class="big"><span class="dist">—</span><span class="unit">cm</span></div>
+    <div class="track"><div class="band" style="background:${z.color}"></div><div class="marker" style="background:${z.color};display:none"></div></div>
+    <div class="scale"><span style="left:0">0</span><span style="left:10%">10</span><span style="left:50%">50</span><span>100+ cm</span></div>
+    <div class="speed"><b>0</b> % fan speed</div>
+    <div class="fans">${z.fans.map((f) => `<div class="fan" style="color:${z.color}">${fanSvg}<span>F${f + 1} · 0%</span></div>`).join("")}</div>`;
+  $("zones").appendChild(el);
+  return { badge: el.querySelector(".badge"), dist: el.querySelector(".dist"), marker: el.querySelector(".marker"),
+           speed: el.querySelector(".speed b"), fans: [...el.querySelectorAll(".fan")] };
+});
+
+// Fans spin at a speed that follows their %
+const fanPct = new Array(9).fill(0), fanAngle = new Array(9).fill(0);
+const fanEls = ZONES.flatMap((z, i) => z.fans.map((f, k) => ({ f, el: ui[i].fans[k] })));
+
+// Live data
+let lastMsg = 0, testFan = -1;
+const history = [];                       // { t, d: [d1, d2] }
+function onData(m) {
+  lastMsg = performance.now();
+  history.push({ t: lastMsg, d: m.d });
+  ZONES.forEach((z, i) => {
+    const u = ui[i], d = m.d[i], st = m.st[i];
+    u.dist.textContent = d > 0 ? d.toFixed(1) : "—";
+    u.dist.classList.toggle("none", !(d > 0));
+    u.badge.textContent = STATUS[st];
+    u.badge.className = "badge " + (st >= 2 ? "bad" : "ok");
+    u.marker.style.display = d > 0 ? "block" : "none";
+    if (d > 0) u.marker.style.left = Math.min(d, 100) + "%";
+    u.speed.textContent = m.g[i];
+  });
+  testFan = m.test;
+  fanEls.forEach(({ f, el }) => {
+    fanPct[f] = m.f[f];
+    el.querySelector("span").textContent = `F${f + 1} · ${m.f[f]}%`;
+    el.classList.toggle("testing", m.test === f);
+  });
+  $("fSignal").textContent = `Wi-Fi ${m.rssi} dBm`;
+  $("fTest").textContent = m.test >= 0 ? `fan test running: F${m.test + 1}` : "";
+}
+
+function onStats(s) {
+  const t = s.today;
+  $("vTotal").textContent = t.total;
+  $("vSplit").textContent = `${t.visits[0]} · ${t.visits[1]}`;
+  const avg = t.total ? (t.avgSeconds[0] * t.visits[0] + t.avgSeconds[1] * t.visits[1]) / t.total : 0;
+  $("vAvg").textContent = avg.toFixed(1) + " s";
+  $("vLong").textContent = Math.max(...t.longest).toFixed(1) + " s";
+  $("fRate").textContent = `${s.perSecond} updates/s`;
+  $("fViewers").textContent = `${s.viewers} watching`;
+}
+
+function setPill(cls, text) { $("pill").className = "pill " + cls; $("pillText").textContent = text; }
+let serverUp = false;
+const es = new EventSource("live");
+es.onopen = () => { serverUp = true; };
+es.onerror = () => { serverUp = false; setPill("off", "server unreachable, retrying…"); };
+es.onmessage = (e) => onData(JSON.parse(e.data));
+es.addEventListener("stats", (e) => onStats(JSON.parse(e.data)));
+setInterval(() => {
+  if (!serverUp) return;
+  const age = (performance.now() - lastMsg) / 1000;
+  if (!lastMsg) setPill("", "waiting for the installation…");
+  else if (age < 3) setPill("live", "live");
+  else setPill("off", `installation offline · last data ${Math.round(age)} s ago`);
+}, 300);
+
+// Animation: fans + chart
+const cv = $("chart"), cx = cv.getContext("2d");
+let prev = performance.now();
+function frame(now) {
+  const dt = (now - prev) / 1000; prev = now;
+  fanEls.forEach(({ f, el }) => {
+    fanAngle[f] = (fanAngle[f] + fanPct[f] / 100 * 900 * dt) % 360;   // 100 % = 2.5 turns/s
+    el.querySelector(".rotor").setAttribute("transform", `rotate(${fanAngle[f].toFixed(1)})`);
+  });
+  drawChart(now);
+  requestAnimationFrame(frame);
+}
+function drawChart(now) {
+  const W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio || 1;
+  if (cv.width !== W * r || cv.height !== H * r) { cv.width = W * r; cv.height = H * r; }
+  cx.setTransform(r, 0, 0, r, 0, 0);
+  cx.clearRect(0, 0, W, H);
+  const span = 15000, L = 34, B = 18, T = 8, x = (t) => L + (W - L - 6) * (1 - (now - t) / span), y = (cm) => T + (H - B - T) * (Math.min(cm, 100) / 100);
+  while (history.length && now - history[0].t > span + 1000) history.shift();
+  cx.fillStyle = "rgba(15,110,140,.07)"; cx.fillRect(L, y(10), W - L - 6, y(50) - y(10));
+  cx.strokeStyle = "#e6ebef"; cx.fillStyle = "#5b6470"; cx.font = "11px system-ui"; cx.lineWidth = 1;
+  for (const cm of [0, 10, 50, 100]) { cx.beginPath(); cx.moveTo(L, y(cm) + .5); cx.lineTo(W - 6, y(cm) + .5); cx.stroke(); cx.fillText(cm + "", 4, y(cm) + 4); }
+  cx.fillText("now", W - 30, H - 4); cx.fillText("−15 s", L, H - 4);
+  ZONES.forEach((z, i) => {
+    cx.strokeStyle = z.hex; cx.lineWidth = 2; cx.beginPath(); let pen = false;
+    for (const p of history) {
+      const d = p.d[i];
+      if (!(d > 0)) { pen = false; continue; }
+      pen ? cx.lineTo(x(p.t), y(d)) : cx.moveTo(x(p.t), y(d)); pen = true;
+    }
+    cx.stroke();
+  });
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

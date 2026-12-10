@@ -216,6 +216,121 @@ def diagram_power():
     return d
 
 
+# ---------- no-breadboard drawings ----------
+BEIGE = colors.HexColor("#e9d6ad"); SOLDER = colors.HexColor("#aeb4bb")
+BAND = {"brown": colors.HexColor("#7a4a26"), "black": colors.black, "red": colors.HexColor("#d62728"),
+        "gold": colors.HexColor("#c9a227")}
+R1K = ("brown", "black", "red", "gold"); R2K = ("red", "black", "red", "gold")
+
+
+def res_h(d, x1, x2, y, bands):
+    d.add(Line(x1 - 8, y, x1, y, strokeColor=MUTED, strokeWidth=1.2)); d.add(Line(x2, y, x2 + 8, y, strokeColor=MUTED, strokeWidth=1.2))
+    d.add(Rect(x1, y - 5, x2 - x1, 10, rx=4, ry=4, fillColor=BEIGE, strokeColor=INK, strokeWidth=0.6))
+    for f, b in zip((0.2, 0.35, 0.5, 0.8), bands):
+        d.add(Rect(x1 + f * (x2 - x1) - 2, y - 5, 4, 10, fillColor=BAND[b], strokeColor=None))
+
+
+def res_v(d, x, y1, y2, bands):
+    d.add(Line(x, y1 - 8, x, y1, strokeColor=MUTED, strokeWidth=1.2)); d.add(Line(x, y2, x, y2 + 8, strokeColor=MUTED, strokeWidth=1.2))
+    d.add(Rect(x - 5, y1, 10, y2 - y1, rx=4, ry=4, fillColor=BEIGE, strokeColor=INK, strokeWidth=0.6))
+    for f, b in zip((0.2, 0.35, 0.5, 0.8), bands):
+        d.add(Rect(x - 5, y2 - f * (y2 - y1) - 2, 10, 4, fillColor=BAND[b], strokeColor=None))
+
+
+def wago(d, x, y, w, h, n, text, tpos="above"):
+    d.add(Rect(x, y, w, h, rx=2, ry=2, fillColor=colors.HexColor("#eef1f3"), strokeColor=INK, strokeWidth=0.7))
+    for k in range(n):
+        cx = x + (k + 0.5) * w / n
+        d.add(Rect(cx - 3.5, y + h - 6, 7, 4, fillColor=ORG, strokeColor=None))
+    label(d, x + w / 2, y + h + 4 if tpos == "above" else y - 10, text, INK, 7, "middle", True)
+
+
+def joint(d, x, y): d.add(Circle(x, y, 4, fillColor=SOLDER, strokeColor=INK, strokeWidth=0.5))
+
+
+def shrink(d, x, y, w, h, dash=None):
+    d.add(Rect(x, y, w, h, rx=3, ry=3, fillColor=colors.Color(0.1, 0.1, 0.1, 0.13),
+               strokeColor=colors.Color(0.1, 0.1, 0.1, 0.5), strokeWidth=0.6, strokeDashArray=dash))
+
+
+def diagram_hookup():
+    d = Drawing(480, 300)
+    # PSU above the sensor
+    box(d, 25, 252, 100, 42, "5 V PSU", sublabel="S-75-5")
+    pin(d, 25, 262, "", "l"); label(d, 30, 255, "−V", BLK, 7.5, bold=True)
+    pin(d, 125, 262, "", "r"); label(d, 120, 255, "+V", RED, 7.5, "end", True)
+    # sensor
+    box(d, 25, 95, 95, 150, "HC-SR04", sublabel="sensor 1")
+    for cy in (200, 140):
+        d.add(Circle(52, cy, 15, fillColor=colors.HexColor("#c9ced3"), strokeColor=INK, strokeWidth=0.7))
+        d.add(Circle(52, cy, 9, fillColor=colors.HexColor("#8e959c"), strokeColor=None))
+    for y, n in [(215, "VCC"), (185, "TRIG"), (155, "ECHO"), (125, "GND")]: pin(d, 120, y, n, "r")
+    # ESP32
+    box(d, 390, 30, 85, 215, "ESP32", fill=colors.HexColor("#e6f0f7"), sublabel="DevKit V1")
+    for y, n in [(215, "VIN (5V)"), (185, "D13 / GPIO13"), (155, "D34 / GPIO34"), (47, "GND")]: pin(d, 390, y, n, "l")
+    # +5 V Wago
+    wago(d, 150, 205, 50, 20, 3, "Wago +5 V", "below")
+    wire(d, [125, 262, 175, 262, 175, 225], RED)
+    wire(d, [120, 215, 150, 215], RED); wire(d, [200, 215, 390, 215], RED)
+    label(d, 295, 219, "+5 V  (unplug this one while USB is in)", RED, 7, "middle")
+    # TRIG
+    wire(d, [120, 185, 390, 185], BLU); label(d, 255, 189, "TRIG: straight wire, no resistor", BLU, 7, "middle")
+    # ECHO + divider
+    wire(d, [120, 155, 207, 155], GRN); label(d, 160, 146, "ECHO = 5 V", GRN, 7, "middle")
+    res_h(d, 215, 260, 155, R1K); label(d, 237, 163, "1 kΩ", INK, 7.5, "middle", True)
+    label(d, 237, 141, "brown-black-red", MUTED, 6.5, "middle")
+    wire(d, [268, 155, 390, 155], GRN); joint(d, 310, 155)
+    label(d, 352, 159, "≈ 3.3 V", GRN, 7.5, "middle", True)
+    wire(d, [310, 155, 310, 143], GRN); res_v(d, 310, 95, 135, R2K)
+    label(d, 320, 118, "2 kΩ", INK, 7.5, bold=True); label(d, 320, 108, "red-black-red", MUTED, 6.5)
+    label(d, 320, 98, "(or 2 × 1 kΩ in a row)", MUTED, 6.5)
+    wire(d, [310, 87, 310, 60], BLK)
+    # GND Wago
+    wago(d, 150, 35, 190, 25, 5, "Wago GND (5 ports)", "below")
+    wire(d, [25, 262, 10, 262, 10, 47, 150, 47], BLK)
+    wire(d, [120, 125, 168, 125, 168, 60], BLK)
+    wire(d, [340, 47, 390, 47], BLK)
+    label(d, 60, 51, "−V", BLK, 7)
+    label(d, 215, 75, "solder joint (see below)", MUTED, 6.5, "middle")
+    d.add(Line(250, 78, 304, 150, strokeColor=MUTED, strokeWidth=0.5, strokeDashArray=(2, 2)))
+    return d
+
+
+def diagram_pigtail():
+    d = Drawing(480, 150)
+    shrink(d, 62, 52, 196, 92, dash=(3, 2))
+    label(d, 160, 135, "big heat-shrink over the whole divider (last step)", MUTED, 6.5, "middle")
+    wire(d, [5, 100, 82, 100], GRN, 2); label(d, 5, 115, "ECHO wire", GRN, 7); label(d, 5, 106, "from sensor", GRN, 7)
+    joint(d, 82, 100); shrink(d, 70, 93, 24, 14); label(d, 82, 82, "A", INK, 8, "middle", True)
+    res_h(d, 98, 140, 100, R1K); label(d, 119, 109, "1 kΩ", INK, 7.5, "middle", True)
+    joint(d, 160, 100); shrink(d, 148, 93, 24, 14); label(d, 150, 82, "B", INK, 8, "end", True)
+    wire(d, [160, 100, 475, 100], GRN, 2); label(d, 475, 106, "to ESP32 D34 / GPIO34", GRN, 7, "end")
+    res_v(d, 160, 60, 84, R2K); label(d, 170, 70, "2 kΩ", INK, 7.5, bold=True)
+    joint(d, 160, 45); shrink(d, 153, 33, 14, 24); label(d, 148, 41, "C", INK, 8, "end", True)
+    wire(d, [160, 45, 160, 25, 475, 25], BLK, 2); label(d, 475, 31, "short black wire to the GND Wago", BLK, 7, "end")
+    label(d, 270, 70, "A: ECHO wire + one 1 kΩ leg", INK, 7)
+    label(d, 270, 60, "B: other 1 kΩ leg + one 2 kΩ leg + wire to GPIO34", INK, 7)
+    label(d, 270, 50, "C: other 2 kΩ leg + black wire to GND", INK, 7)
+    return d
+
+
+def diagram_wagodiv():
+    d = Drawing(480, 95)
+    wire(d, [5, 62, 70, 62], GRN, 2); label(d, 5, 77, "ECHO wire", GRN, 7); label(d, 5, 68, "from sensor", GRN, 7)
+    wago(d, 70, 52, 30, 20, 2, "Wago 2-port")
+    wire(d, [100, 62, 110, 62], MUTED, 1.2); wire(d, [168, 62, 178, 62], MUTED, 1.2)
+    res_h(d, 118, 160, 62, R1K); label(d, 139, 71, "1 kΩ", INK, 7.5, "middle", True)
+    wago(d, 178, 52, 42, 20, 3, "Wago 3-port")
+    wire(d, [220, 62, 475, 62], GRN, 2); label(d, 475, 68, "to ESP32 D34 / GPIO34", GRN, 7, "end")
+    wire(d, [199, 52, 199, 25, 240, 25], MUTED, 1.2)
+    res_h(d, 248, 290, 25, R2K); label(d, 269, 34, "2 kΩ", INK, 7.5, "middle", True)
+    wire(d, [298, 25, 315, 25], MUTED, 1.2)
+    wago(d, 315, 15, 60, 20, 5, "GND Wago", "below")
+    label(d, 382, 30, "resistor legs: fold each leg", MUTED, 6.5); label(d, 382, 21, "back on itself (double", MUTED, 6.5)
+    label(d, 382, 12, "thickness) so it clamps tight", MUTED, 6.5)
+    return d
+
+
 # ---------- page decoration ----------
 def on_page(c, doc):
     c.saveState()
@@ -307,6 +422,31 @@ def build():
           Spacer(1, 6),
           callout("Mount each sensor behind its peephole, pointing straight out at body height. The two sensors take "
                   "turns, so they may sit close together without disturbing each other.", label="Tip:")]
+
+    # ---- 3b. No breadboard
+    s += [PageBreak(), P("3b. Sensor wiring without a breadboard", h1),
+          P("Breadboard wires pull out. Instead, join wires in <b>Wago lever connectors</b> and solder the divider "
+            "<b>straight onto the wires</b>. Nothing can slip out, and it still comes apart if you need it to."),
+          diagram_hookup(), Spacer(1, 2),
+          P("Wires that cross without a dot are not connected. Sensor 2 is wired exactly the same, with "
+            "<b>D33 / GPIO33</b> for TRIG and <b>D35 / GPIO35</b> for ECHO, and it shares both Wagos "
+            "(the GND Wago then needs 6 ports: link two Wagos with a short black wire).", small),
+          P("Option A: solder the divider onto the wires (best)", h2),
+          diagram_pigtail()]
+    s += numbered(["Cut each resistor's legs to about 1 cm. <b>Slide the heat-shrink onto the wires first</b>: 3 small pieces and 1 big piece.",
+                   "<b>A:</b> twist the ECHO wire's bare end around one leg of the 1 kΩ and solder.",
+                   "<b>B:</b> twist the other 1 kΩ leg, one leg of the 2 kΩ and the wire going to GPIO34 together, and solder.",
+                   "<b>C:</b> solder the other 2 kΩ leg to a short black wire. Shrink the small tubes over A, B and C, then the big one over everything.",
+                   "<b>Check with the meter (Ω):</b> GPIO34 end ↔ GND end ≈ <b>2 kΩ</b>; ECHO end ↔ GND end ≈ <b>3 kΩ</b>. Label it \"S1 ECHO\"."])
+    s += [P("Option B: no soldering, Wagos only", h2), diagram_wagodiv(),
+          P("Good for testing. For the exhibition, Option A is safer: thin resistor legs can work loose in a Wago over weeks of vibration.", small),
+          Spacer(1, 4),
+          callout("Female jumpers on the ESP32's pins pull off just like a breadboard. Use a <b>screw-terminal expansion board</b> "
+                  "for the ESP32 (the wire goes under a screw), or put a dab of hot glue over the jumper plugs once everything works.",
+                  label="ESP32 pins:"),
+          Spacer(1, 4),
+          warn("Put the divider at the <b>ESP32 end</b> of the sensor cable. The ESP32 pin may only ever see the 3.3 V side "
+               "(after the 1 kΩ). Never connect the sensor's ECHO wire straight to GPIO34 or GPIO35.")]
 
     # ---- 4. Fans
     s += [PageBreak(), P("4. Wiring: fans", h1),
