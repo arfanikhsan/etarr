@@ -1,0 +1,152 @@
+/*
+  BREEZE POINT — LIVE DATA SENDER
+  ===============================
+  Sends what the sensors and fans are doing to your server over Wi-Fi, every 50 ms.
+
+  How it stays out of the exhibition's way:
+    - It runs as its own task on core 0. The exhibition code (loop) runs on core 1.
+    - It only READS the exhibition's values (distance, fan %, sensor status). It never changes them.
+    - If Wi-Fi or the server is down, it quietly keeps retrying. The fans don't notice.
+
+  How it sends: small UDP packets, one line of JSON each. UDP never waits for an answer,
+  so a slow network can't hold anything up. A lost packet doesn't matter: the next one,
+  50 ms later, carries the complete and newer state.
+
+  Serial Monitor: lines starting with "LIVE:" come from this file.
+*/
+#pragma once
+#include <WiFi.h>
+#include <WiFiUdp.h>
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#error "secrets.h is missing: copy secrets_example.h, rename the copy to secrets.h, then fill in your Wi-Fi and server."
+#endif
+
+// ============ LIVE SETTINGS ============
+const int LIVE_SEND_MS = 50;      // someone there or fans running: send every 50 ms
+const int LIVE_IDLE_MS = 1000;    // nobody there: send every 1 s to save data (set to 50 to always send every 50 ms)
+const int LIVE_INFO_MS = 10000;   // print a "LIVE:" status line this often
+
+// ============ LIVE STATE ============
+WiFiUDP       liveUdp;
+IPAddress     liveServerIp;
+bool          liveHaveServer = false;
+unsigned long liveSent = 0, liveFailed = 0;
+
+// Sensor status for the website: 0 = OK (distance), 1 = OK, nothing in front, 2 = no reply, 3 = ECHO stuck
+int liveSensorCode(int s) {
+  if (failsInRow[s] >= 5) return lastReading[s] == STUCK ? 3 : 2;
+  return smoothDistance(s) > 0 ? 0 : 1;
+}
+
+// Is anything happening? Then send fast.
+bool liveIsActive() {
+  for (int s = 0; s < 2; s++) {
+    float cm = smoothDistance(s);
+    if (cm > 0 && cm < OFF_CM) return true;
+  }
+  for (int f = 0; f < 9; f++) {
+    if (fanNow[f] > 0) return true;
+  }
+  return false;
+}
+
+// One message. Example:
+// {"key":"...","seq":812,"up":40213,"d":[30.0,-1.0],"st":[0,1],"g":[76,0],"f":[76,76,76,76,0,0,0,0,0],"test":-1,"rssi":-58}
+//   d = distance per sensor in cm (-1 = nobody), st = status code (above), g = group speed %,
+//   f = what each fan F1..F9 gets right now %, test = fan being tested (-1 = none), up = ms since power-on
+int liveBuildPacket(char* buf, int size, unsigned long seq) {
+  int len = snprintf(buf, size,
+    "{\"key\":\"%s\",\"seq\":%lu,\"up\":%lu,\"d\":[%.1f,%.1f],\"st\":[%d,%d],\"g\":[%d,%d],"
+    "\"f\":[%d,%d,%d,%d,%d,%d,%d,%d,%d],\"test\":%d,\"rssi\":%d}",
+    LIVE_KEY, seq, millis(),
+    smoothDistance(0), smoothDistance(1), liveSensorCode(0), liveSensorCode(1),
+    groupSpeed[0], groupSpeed[1],
+    fanNow[0], fanNow[1], fanNow[2], fanNow[3], fanNow[4], fanNow[5], fanNow[6], fanNow[7], fanNow[8],
+    testFan, (int)WiFi.RSSI());
+  return len < size ? len : size - 1;
+}
+
+void liveTask(void*) {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);            // Wi-Fi power saving off: steadier 50 ms timing
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
+  Serial.printf("LIVE: connecting to Wi-Fi \"%s\" ...\n", WIFI_NAME);
+
+  unsigned long seq = 0, lastSend = 0, lastInfo = 0, lastLookup = 0;
+  unsigned long lastRetry = millis();
+  bool online = false;
+  char buf[320];
+  const TickType_t period = pdMS_TO_TICKS(LIVE_SEND_MS);
+  TickType_t wake = xTaskGetTickCount();
+
+  for (;;) {
+    // Wait for the next 50 ms tick (if something took long, start fresh instead of bursting)
+    if (xTaskGetTickCount() - wake > period) wake = xTaskGetTickCount();
+    vTaskDelayUntil(&wake, period);
+    unsigned long now = millis();
+
+    // 1. Wi-Fi
+    if (WiFi.status() != WL_CONNECTED) {
+      if (online) {
+        online = false;
+        Serial.println("LIVE: Wi-Fi lost. Fans keep working. Reconnecting ...");
+      }
+      if (now - lastRetry > 15000) {
+        lastRetry = now;
+        Serial.printf("LIVE: no Wi-Fi yet. Check WIFI_NAME / WIFI_PASSWORD in secrets.h (2.4 GHz only). Retrying \"%s\" ...\n", WIFI_NAME);
+        WiFi.disconnect();
+        WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
+      }
+      continue;
+    }
+    if (!online) {
+      online = true;
+      liveHaveServer = false;
+      lastLookup = 0;
+      Serial.printf("LIVE: Wi-Fi connected. ESP32 IP %s, signal %d dBm\n", WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+    }
+
+    // 2. Server address: look it up once (then every 10 minutes; every 5 s while it fails)
+    bool lookupDue = liveHaveServer ? (now - lastLookup > 600000) : (lastLookup == 0 || now - lastLookup > 5000);
+    if (lookupDue) {
+      lastLookup = now;
+      IPAddress ip;
+      if (WiFi.hostByName(SERVER_HOST, ip)) {
+        if (!liveHaveServer || ip != liveServerIp) {
+          Serial.printf("LIVE: sending to %s (%s), UDP port %d\n", SERVER_HOST, ip.toString().c_str(), SERVER_PORT);
+        }
+        liveServerIp = ip;
+        liveHaveServer = true;
+      } else if (!liveHaveServer) {
+        Serial.printf("LIVE: can't find server \"%s\". Check SERVER_HOST in secrets.h\n", SERVER_HOST);
+      }
+    }
+    if (!liveHaveServer) continue;
+
+    // 3. Send: every 50 ms when something is happening, every 1 s when idle
+    bool active = liveIsActive();
+    if (!active && now - lastSend < (unsigned long)LIVE_IDLE_MS) continue;
+    int len = liveBuildPacket(buf, sizeof(buf), ++seq);
+    liveUdp.beginPacket(liveServerIp, SERVER_PORT);
+    liveUdp.write((const uint8_t*)buf, len);
+    if (liveUdp.endPacket()) liveSent++;
+    else liveFailed++;
+    lastSend = now;
+
+    // 4. Status line now and then
+    if (now - lastInfo >= (unsigned long)LIVE_INFO_MS) {
+      lastInfo = now;
+      Serial.printf("LIVE: %lu sent, %lu failed, signal %d dBm, %s\n", liveSent, liveFailed, (int)WiFi.RSSI(),
+                    active ? "someone there: every 50 ms" : "idle: every 1 s");
+    }
+  }
+}
+
+// Called once at the end of setup(). Starts the sender on core 0 and returns immediately.
+void liveBegin() {
+  xTaskCreatePinnedToCore(liveTask, "live", 6144, NULL, 1, NULL, 0);
+}

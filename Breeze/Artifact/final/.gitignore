@@ -1,0 +1,4 @@
+# Your Wi-Fi password and server key: never upload
+esp32_live/secrets.h
+# Data the server records
+server/data/
