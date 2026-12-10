@@ -13,3 +13,6 @@ const int   SERVER_PORT   = 4210;                    // UDP port the server list
 // A password shared with the server (BREEZE_KEY on the server). Packets with another key are ignored.
 // Letters and digits only, up to 40 characters.
 const char* LIVE_KEY      = "change-this-to-something-random";
+
+// Password for uploading new code over Wi-Fi (Arduino IDE asks for it). Pick your own.
+const char* OTA_PASSWORD  = "change-this-ota-password";
