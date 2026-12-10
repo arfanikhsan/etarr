@@ -67,6 +67,18 @@ If a fan stays still during the fan test: **module LED off** means check the PWM
 - `esp32_live/secrets_example.h` → copy it, rename the copy to `secrets.h`, then fill in your Wi-Fi and server. `secrets.h` is never uploaded to GitHub.
 - `server/` = the server and the web page. Setup steps are in [`server/README.md`](server/README.md).
 
+### Blue LED on the ESP32 (esp32_live only)
+
+| Blue LED | Meaning |
+|---|---|
+| Fast blink (5× a second) | Looking for Wi-Fi |
+| Slow blink (1× a second) | Wi-Fi OK, but the server name isn't found: check `SERVER_HOST` |
+| Steady on | Wi-Fi OK, sending data |
+| Flickering | New code arriving over Wi-Fi |
+| Off | No Wi-Fi code running (e.g. `esp32_main`), or during a USB upload |
+
+The red LED is only the power light. During a USB upload, the ESP32's own loader runs instead of your code, so the blue LED can't show anything: watch the progress in the Arduino IDE's output window. Steady on means the ESP32 is sending; whether the server receives it, the web page or server log tells you. If your board has no blue LED, put an LED + 220 Ω resistor from GPIO2 to GND.
+
 ### Uploading new code over Wi-Fi (OTA)
 
 `esp32_live` can receive new code over Wi-Fi, so you don't have to open the box at the exhibition.
