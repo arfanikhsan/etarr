@@ -12,11 +12,16 @@
   so a slow network can't hold anything up. A lost packet doesn't matter: the next one,
   50 ms later, carries the complete and newer state.
 
-  Serial Monitor: lines starting with "LIVE:" come from this file.
+  Wi-Fi updates (OTA): once this is on the ESP32, you can upload new code over Wi-Fi.
+  In the Arduino IDE: Tools -> Port -> "breeze-point at 192.168.x.x" (a network port), then Upload.
+  Your laptop must be on the same Wi-Fi as the ESP32. The password is OTA_PASSWORD in secrets.h.
+
+  Serial Monitor: lines starting with "LIVE:" or "OTA:" come from this file.
 */
 #pragma once
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <ArduinoOTA.h>
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -28,6 +33,7 @@
 const int LIVE_SEND_MS = 50;      // someone there or fans running: send every 50 ms
 const int LIVE_IDLE_MS = 1000;    // nobody there: send every 1 s to save data (set to 50 to always send every 50 ms)
 const int LIVE_INFO_MS = 10000;   // print a "LIVE:" status line this often
+const char* OTA_NAME  = "breeze-point";  // name shown in Arduino IDE -> Tools -> Port
 
 // ============ LIVE STATE ============
 WiFiUDP       liveUdp;
@@ -69,6 +75,17 @@ int liveBuildPacket(char* buf, int size, unsigned long seq) {
   return len < size ? len : size - 1;
 }
 
+// Wi-Fi updates: started once, after the first Wi-Fi connection
+void liveStartOta() {
+  ArduinoOTA.setHostname(OTA_NAME);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() { Serial.println("OTA: new code arriving over Wi-Fi. Don't switch off. The ESP32 restarts when done."); });
+  ArduinoOTA.onEnd([]() { Serial.println("OTA: done, restarting ..."); });
+  ArduinoOTA.onError([](ota_error_t e) { Serial.printf("OTA: failed (error %d). The old code keeps running; just try again.\n", (int)e); });
+  ArduinoOTA.begin();
+  Serial.printf("OTA: Wi-Fi updates ready. Arduino IDE -> Tools -> Port -> \"%s at %s\"\n", OTA_NAME, WiFi.localIP().toString().c_str());
+}
+
 void liveTask(void*) {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);            // Wi-Fi power saving off: steadier 50 ms timing
@@ -78,7 +95,7 @@ void liveTask(void*) {
 
   unsigned long seq = 0, lastSend = 0, lastInfo = 0, lastLookup = 0;
   unsigned long lastRetry = millis();
-  bool online = false;
+  bool online = false, otaStarted = false;
   char buf[320];
   const TickType_t period = pdMS_TO_TICKS(LIVE_SEND_MS);
   TickType_t wake = xTaskGetTickCount();
@@ -108,7 +125,9 @@ void liveTask(void*) {
       liveHaveServer = false;
       lastLookup = 0;
       Serial.printf("LIVE: Wi-Fi connected. ESP32 IP %s, signal %d dBm\n", WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
+      if (!otaStarted) { liveStartOta(); otaStarted = true; }
     }
+    ArduinoOTA.handle();             // listen for a Wi-Fi update (takes over this task while one runs)
 
     // 2. Server address: look it up once (then every 10 minutes; every 5 s while it fails)
     bool lookupDue = liveHaveServer ? (now - lastLookup > 600000) : (lastLookup == 0 || now - lastLookup > 5000);

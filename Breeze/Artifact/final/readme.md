@@ -67,6 +67,23 @@ If a fan stays still during the fan test: **module LED off** means check the PWM
 - `esp32_live/secrets_example.h` → copy it, rename the copy to `secrets.h`, then fill in your Wi-Fi and server. `secrets.h` is never uploaded to GitHub.
 - `server/` = the server and the web page. Setup steps are in [`server/README.md`](server/README.md).
 
+### Uploading new code over Wi-Fi (OTA)
+
+`esp32_live` can receive new code over Wi-Fi, so you don't have to open the box at the exhibition.
+
+1. The **first** upload is over USB, as usual. After that, Wi-Fi works.
+2. Put your laptop on the **same Wi-Fi** as the ESP32.
+3. In the Arduino IDE, go to **Tools → Port** and choose **breeze-point at 192.168.x.x**, listed under network ports. It can take up to a minute to appear.
+4. Press **Upload**. When asked, type the `OTA_PASSWORD` from `secrets.h`.
+5. The ESP32 restarts with the new code, and the fans stop for about 2 s. If `FAN_TEST_AT_START` is true, the fan test runs again, so for the exhibition you may want it set to false.
+
+Good to know:
+- **The code you upload must also be `esp32_live`.** If you upload `esp32_main` over Wi-Fi, it works, but the ESP32 then has no Wi-Fi code, and the next update has to go over USB again.
+- **The Serial Monitor only works over USB**, not over the network port. Watch the live web page instead.
+- **Port doesn't appear?** Check the laptop is on the same Wi-Fi, and that this Wi-Fi is set to *Private* in Windows. Allow the Arduino IDE / espota through the firewall when Windows asks. Then restart the IDE.
+- **Only on the same Wi-Fi.** Wi-Fi updates don't work from home over the internet; you have to be on the ESP32's network.
+- **If you already made `secrets.h`,** add this line to it: `const char* OTA_PASSWORD = "your-ota-password";`
+
 ## Settings (top of the file)
 
 | Setting | Default | Meaning |
