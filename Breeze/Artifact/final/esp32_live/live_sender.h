@@ -16,6 +16,13 @@
   In the Arduino IDE: Tools -> Port -> "breeze-point at 192.168.x.x" (a network port), then Upload.
   Your laptop must be on the same Wi-Fi as the ESP32. The password is OTA_PASSWORD in secrets.h.
 
+  Blue LED on the ESP32 board (GPIO2):
+    fast blink (5x a second)  looking for Wi-Fi
+    slow blink (1x a second)  Wi-Fi OK, but can't find the server name (check SERVER_HOST)
+    steady on                 Wi-Fi OK, sending data
+    flickering                new code arriving over Wi-Fi
+    (It can't show anything during a USB upload: the ESP32's own loader runs then, not this code.)
+
   Serial Monitor: lines starting with "LIVE:" or "OTA:" come from this file.
 */
 #pragma once
@@ -34,6 +41,11 @@ const int LIVE_SEND_MS = 50;      // someone there or fans running: send every 5
 const int LIVE_IDLE_MS = 1000;    // nobody there: send every 1 s to save data (set to 50 to always send every 50 ms)
 const int LIVE_INFO_MS = 10000;   // print a "LIVE:" status line this often
 const char* OTA_NAME  = "breeze-point";  // name shown in Arduino IDE -> Tools -> Port
+const int LIVE_LED    = 2;        // blue on-board LED. Set to -1 to leave it off.
+
+void liveLed(bool on) {
+  if (LIVE_LED >= 0) digitalWrite(LIVE_LED, on ? HIGH : LOW);
+}
 
 // ============ LIVE STATE ============
 WiFiUDP       liveUdp;
@@ -80,6 +92,14 @@ void liveStartOta() {
   ArduinoOTA.setHostname(OTA_NAME);
   ArduinoOTA.setPassword(OTA_PASSWORD);
   ArduinoOTA.onStart([]() { Serial.println("OTA: new code arriving over Wi-Fi. Don't switch off. The ESP32 restarts when done."); });
+  ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
+    static bool on = false;
+    static int lastTen = -1;
+    on = !on;
+    liveLed(on);                                       // flicker while receiving
+    int ten = total ? (int)(done * 10ULL / total) : 0;
+    if (ten != lastTen) { lastTen = ten; Serial.printf("OTA: %d%%\n", ten * 10); }
+  });
   ArduinoOTA.onEnd([]() { Serial.println("OTA: done, restarting ..."); });
   ArduinoOTA.onError([](ota_error_t e) { Serial.printf("OTA: failed (error %d). The old code keeps running; just try again.\n", (int)e); });
   ArduinoOTA.begin();
@@ -87,13 +107,15 @@ void liveStartOta() {
 }
 
 void liveTask(void*) {
+  if (LIVE_LED >= 0) pinMode(LIVE_LED, OUTPUT);
+  liveLed(false);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);            // Wi-Fi power saving off: steadier 50 ms timing
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_NAME, WIFI_PASSWORD);
   Serial.printf("LIVE: connecting to Wi-Fi \"%s\" ...\n", WIFI_NAME);
 
-  unsigned long seq = 0, lastSend = 0, lastInfo = 0, lastLookup = 0;
+  unsigned long seq = 0, lastSend = 0, lastInfo = 0, lastLookup = 0, tick = 0;
   unsigned long lastRetry = millis();
   bool online = false, otaStarted = false;
   char buf[320];
@@ -105,9 +127,11 @@ void liveTask(void*) {
     if (xTaskGetTickCount() - wake > period) wake = xTaskGetTickCount();
     vTaskDelayUntil(&wake, period);
     unsigned long now = millis();
+    tick++;
 
     // 1. Wi-Fi
     if (WiFi.status() != WL_CONNECTED) {
+      liveLed((tick / 2) % 2);       // fast blink: looking for Wi-Fi
       if (online) {
         online = false;
         Serial.println("LIVE: Wi-Fi lost. Fans keep working. Reconnecting ...");
@@ -144,7 +168,11 @@ void liveTask(void*) {
         Serial.printf("LIVE: can't find server \"%s\". Check SERVER_HOST in secrets.h\n", SERVER_HOST);
       }
     }
-    if (!liveHaveServer) continue;
+    if (!liveHaveServer) {
+      liveLed((tick / 10) % 2);      // slow blink: Wi-Fi OK, server name not found
+      continue;
+    }
+    liveLed(true);                   // steady: Wi-Fi OK, sending
 
     // 3. Send: every 50 ms when something is happening, every 1 s when idle
     bool active = liveIsActive();
