@@ -30,7 +30,7 @@ const EXAMPLE_KEY = "change-this-to-something-random";
 const KEY       = process.env.BREEZE_KEY || EXAMPLE_KEY;
 const HTTP_PORT = Number(process.env.HTTP_PORT || 8080);
 const UDP_PORT  = Number(process.env.UDP_PORT || 4210);
-const OFF_CM    = 50;      // same as the ESP32: a visit starts closer than OFF_CM - 2
+const OFF_CM    = [50, 50]; // used only if the ESP32 doesn't send its own reach ("off") in each packet
 const LEAVE_MS  = 1500;    // a visit ends when nobody has been there for this long
 const OFFLINE_MS = 3000;   // no packet for this long: ESP32 counts as offline
 
@@ -68,8 +68,11 @@ function clean(m) {
     d: m.d.map((x) => num(x, -1, 1000)), st: m.st.map((x) => num(x, 0, 3)),
     g: m.g.map((x) => num(x, 0, 100)), f: m.f.map((x) => num(x, 0, 100)),
     test: num(m.test, -1, 8), rssi: num(m.rssi, -127, 0), t: Date.now(),
+    // each sensor's reach, sent by the ESP32 (older ESP32 code doesn't send it: use the defaults)
+    off: Array.isArray(m.off) && m.off.length === 2 ? m.off.map((x) => num(x, 5, 400)) : [...OFF_CM],
+    full: Array.isArray(m.full) && m.full.length === 2 ? m.full.map((x) => num(x, 2, 400)) : [10, 10],
   };
-  const all = [c.seq, c.up, c.test, c.rssi, ...c.d, ...c.st, ...c.g, ...c.f];
+  const all = [c.seq, c.up, c.test, c.rssi, ...c.d, ...c.st, ...c.g, ...c.f, ...c.off, ...c.full];
   return all.includes(null) ? null : c;
 }
 
@@ -105,12 +108,12 @@ function updateVisits(m, now) {
     const d = m.d[s], ok = m.st[s] === 0 && d > 0;
     const v = visit[s];
     if (!v) {
-      if (ok && d < OFF_CM - 2) {                       // someone arrived (same rule as the fans)
+      if (ok && d < m.off[s] - 2) {                     // someone arrived (same rule as the fans)
         visit[s] = { start: now, lastNear: now, closest: d };
         stats.visits[s]++;
         saveStats();
       }
-    } else if (ok && d < OFF_CM) {                      // still there
+    } else if (ok && d < m.off[s]) {                    // still there
       v.lastNear = now;
       v.closest = Math.min(v.closest, d);
     } else if (now - v.lastNear > LEAVE_MS) {           // gone

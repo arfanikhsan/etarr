@@ -2,7 +2,8 @@
   BREEZE POINT — 2 sensors, 9 fans, 5 V
   ======================================
   Sensor 1 controls fans F1–F4. Sensor 2 controls fans F5–F9.
-  Someone closer than 50 cm -> that group's fans turn on, faster the closer they stand.
+  Someone in front of a sensor -> that group's fans turn on, faster the closer they stand.
+  Each sensor has its own reach (OFF_CM): sensor 1 reacts from 100 cm, sensor 2 from 50 cm.
   10 cm or closer -> full speed.
 
   The fans run straight from the 5 V supply through their MOSFET modules (no step-ups).
@@ -18,8 +19,12 @@
 */
 
 // ============ SETTINGS (change these) ============
-const int   OFF_CM          = 50;   // this far or farther: fans off
-const int   FULL_CM         = 10;   // this close or closer: full speed
+//                                {sensor 1, sensor 2}
+const int   OFF_CM[2]       = {100, 50};  // this far or farther: that group's fans off
+const int   FULL_CM[2]      = { 10, 10};  // this close or closer: full speed
+// Keep each OFF_CM at least 15 cm SHORTER than what that sensor sees when nobody is there
+// (Serial Monitor, nobody in front). Sensor 2 sees the floor at ~80 cm, so it must stay below ~65,
+// or its fans never stop.
 const int   MIN_SPEED       = 50;   // % — slowest speed at which your fans still spin on 5 V
 const int   KICK_MS         = 300;  // full power for this long when a fan starts, so it doesn't stall
 const int   RAMP_STEP       = 2;    // % change per 20 ms: 0 -> 100 % takes about 1 s
@@ -108,10 +113,10 @@ void fanWrite(int f, int percent) {
 // What speed the group should have for this distance
 int wantedSpeed(int g, float cm) {
   if (cm <= 0) return 0;                                  // nobody there
-  if (groupSpeed[g] == 0 && cm >= OFF_CM - 2) return 0;   // off: only start below 48 cm (no flicker)
-  if (cm >= OFF_CM) return 0;
-  if (cm <= FULL_CM) return 100;
-  return map(cm, OFF_CM, FULL_CM, MIN_SPEED, 100);       // closer = faster
+  if (groupSpeed[g] == 0 && cm >= OFF_CM[g] - 2) return 0;   // off: only start 2 cm inside the reach (no flicker)
+  if (cm >= OFF_CM[g]) return 0;
+  if (cm <= FULL_CM[g]) return 100;
+  return map(cm, OFF_CM[g], FULL_CM[g], MIN_SPEED, 100);       // closer = faster
 }
 
 void updateGroup(int g) {
@@ -222,6 +227,7 @@ void setup() {
   }
   delay(300);
   Serial.println("\nBreeze Point: 2 sensors, 9 fans (5 V). Type 'test', 'f3 60' or 'auto'.");
+  Serial.printf("Reach: sensor 1 (F1-F4) below %d cm, sensor 2 (F5-F9) below %d cm.\n", OFF_CM[0], OFF_CM[1]);
   if (FAN_TEST_AT_START) startFanTest();
 }
 

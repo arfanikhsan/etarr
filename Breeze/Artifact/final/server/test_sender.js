@@ -11,7 +11,7 @@ const dgram = require("dgram");
 const HOST = process.argv[2] || "127.0.0.1";
 const PORT = Number(process.env.UDP_PORT || 4210);
 const KEY = process.env.BREEZE_KEY || "change-this-to-something-random";
-const OFF_CM = 50, FULL_CM = 10, MIN_SPEED = 50;
+const OFF_CM = [100, 50], FULL_CM = [10, 10], MIN_SPEED = 50;   // same as the ESP32 settings
 
 const sock = dgram.createSocket("udp4");
 const start = Date.now();
@@ -25,9 +25,10 @@ function distance(s, t) {                    // 24 s cycle: 8 s at sensor 1, 4 s
   return +(cm + (Math.random() - 0.5) * 1.5).toFixed(1);
 }
 function wanted(s, cm) {
-  if (cm <= 0 || cm >= OFF_CM || (speed[s] === 0 && cm >= OFF_CM - 2)) return 0;
-  if (cm <= FULL_CM) return 100;
-  return Math.round(MIN_SPEED + ((OFF_CM - cm) * (100 - MIN_SPEED)) / (OFF_CM - FULL_CM));
+  const off = OFF_CM[s], full = FULL_CM[s];
+  if (cm <= 0 || cm >= off || (speed[s] === 0 && cm >= off - 2)) return 0;
+  if (cm <= full) return 100;
+  return Math.round(MIN_SPEED + ((off - cm) * (100 - MIN_SPEED)) / (off - full));
 }
 
 setInterval(() => {
@@ -41,7 +42,7 @@ setInterval(() => {
   }
   const f = [0, 0, 0, 0, 1, 1, 1, 1, 1].map((g) => speed[g]);
   const msg = JSON.stringify({ key: KEY, seq: ++seq, up: Date.now() - start, d, st: d.map((x) => (x > 0 ? 0 : 1)),
-                               g: speed, f, test: -1, rssi: -55 - Math.round(Math.random() * 5) });
+                               g: speed, f, test: -1, rssi: -55 - Math.round(Math.random() * 5), off: OFF_CM, full: FULL_CM });
   sock.send(msg, PORT, HOST);
 }, 50);
 console.log(`fake ESP32 sending to ${HOST}:${PORT} every 50 ms (Ctrl+C to stop)`);

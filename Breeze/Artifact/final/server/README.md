@@ -70,6 +70,10 @@ ESP32 (esp32_live) ──UDP, every 50 ms──► server.js ──live stream�
 ## Step 3 (optional): your own domain with https
 
 1. At your domain registrar, add an **A record**, e.g. `breeze.yourdomain.com` → your server's IP.
+   - **Namecheap:** Domain List → **Manage** → **Advanced DNS**. Delete the default parking records (a CNAME for `www` and a URL Redirect for `@`). Add an **A Record**, Host `@`, Value your server's IP, TTL Automatic, and another with Host `www`. Save each one with ✓.
+   - At checkout you don't need PremiumDNS, email or hosting.
+   - On **Cloudflare**, set the record to **DNS only** (grey cloud): the orange-cloud proxy doesn't pass UDP and holds back the live stream.
+   - Check from your PC after 5–30 minutes: `nslookup yourdomain.com` should show your server's IP. `http://yourdomain.com:8080` then opens the page.
 2. On the server:
    ```
    apt install -y caddy
@@ -107,7 +111,7 @@ If `apt install caddy` can't find it, follow the install steps on caddyserver.co
 | `days.csv` | day: visitors per sensor |
 | `stats.json` | today's running counts, so a restart doesn't lose them |
 
-A **visit** starts when someone comes closer than 48 cm (the same rule that starts the fans). It ends when nobody has been within 50 cm for 1.5 s.
+A **visit** starts when someone comes 2 cm inside that sensor's reach: closer than 98 cm for sensor 1 and 48 cm for sensor 2 (the same rule that starts the fans). It ends when nobody has been within the reach for 1.5 s. The ESP32 sends its reach (`OFF_CM`) in every packet, so the server and the page always follow the fan code. Older ESP32 code that doesn't send it counts as 50 cm.
 
 ## Good to know
 

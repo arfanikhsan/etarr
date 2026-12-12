@@ -63,7 +63,7 @@ int liveSensorCode(int s) {
 bool liveIsActive() {
   for (int s = 0; s < 2; s++) {
     float cm = smoothDistance(s);
-    if (cm > 0 && cm < OFF_CM) return true;
+    if (cm > 0 && cm < OFF_CM[s]) return true;
   }
   for (int f = 0; f < 9; f++) {
     if (fanNow[f] > 0) return true;
@@ -72,18 +72,19 @@ bool liveIsActive() {
 }
 
 // One message. Example:
-// {"key":"...","seq":812,"up":40213,"d":[30.0,-1.0],"st":[0,1],"g":[76,0],"f":[76,76,76,76,0,0,0,0,0],"test":-1,"rssi":-58}
+// {"key":"...","seq":812,"up":40213,"d":[30.0,-1.0],"st":[0,1],"g":[76,0],"f":[76,76,76,76,0,0,0,0,0],"test":-1,"rssi":-58,"off":[100,50],"full":[10,10]}
 //   d = distance per sensor in cm (-1 = nobody), st = status code (above), g = group speed %,
-//   f = what each fan F1..F9 gets right now %, test = fan being tested (-1 = none), up = ms since power-on
+//   f = what each fan F1..F9 gets right now %, test = fan being tested (-1 = none), up = ms since power-on,
+//   off / full = each sensor's OFF_CM / FULL_CM, so the server and web page use the same reach as the fans
 int liveBuildPacket(char* buf, int size, unsigned long seq) {
   int len = snprintf(buf, size,
     "{\"key\":\"%s\",\"seq\":%lu,\"up\":%lu,\"d\":[%.1f,%.1f],\"st\":[%d,%d],\"g\":[%d,%d],"
-    "\"f\":[%d,%d,%d,%d,%d,%d,%d,%d,%d],\"test\":%d,\"rssi\":%d}",
+    "\"f\":[%d,%d,%d,%d,%d,%d,%d,%d,%d],\"test\":%d,\"rssi\":%d,\"off\":[%d,%d],\"full\":[%d,%d]}",
     LIVE_KEY, seq, millis(),
     smoothDistance(0), smoothDistance(1), liveSensorCode(0), liveSensorCode(1),
     groupSpeed[0], groupSpeed[1],
     fanNow[0], fanNow[1], fanNow[2], fanNow[3], fanNow[4], fanNow[5], fanNow[6], fanNow[7], fanNow[8],
-    testFan, (int)WiFi.RSSI());
+    testFan, (int)WiFi.RSSI(), OFF_CM[0], OFF_CM[1], FULL_CM[0], FULL_CM[1]);
   return len < size ? len : size - 1;
 }
 
