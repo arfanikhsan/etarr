@@ -59,12 +59,18 @@ int liveSensorCode(int s) {
   return smoothDistance(s) > 0 ? 0 : 1;
 }
 
+// Is someone there, per sensor? Sensor 1: the echo filter's verdict. Sensor 2: inside its reach
+// (starts 2 cm inside, like the fans). The server counts visits and logs data only while someone is there.
+bool livePresent2 = false;
+void liveUpdatePresence() {
+  float d = smoothDistance(1);
+  if (d > 0 && d < OFF_CM[1] - 2) livePresent2 = true;
+  else if (!(d > 0 && d < OFF_CM[1])) livePresent2 = false;
+}
+
 // Is anything happening? Then send fast.
 bool liveIsActive() {
-  for (int s = 0; s < 2; s++) {
-    float cm = smoothDistance(s);
-    if (cm > 0 && cm < OFF_CM[s]) return true;
-  }
+  if (person1 || livePresent2) return true;
   for (int f = 0; f < 9; f++) {
     if (fanNow[f] > 0) return true;
   }
@@ -72,19 +78,21 @@ bool liveIsActive() {
 }
 
 // One message. Example:
-// {"key":"...","seq":812,"up":40213,"d":[30.0,-1.0],"st":[0,1],"g":[76,0],"f":[76,76,76,76,0,0,0,0,0],"test":-1,"rssi":-58,"off":[100,50],"full":[10,10]}
+// {"key":"...","seq":812,"up":40213,"d":[30.0,-1.0],"st":[0,1],"g":[76,0],"f":[76,76,76,76,0,0,0,0,0],"test":-1,"rssi":-58,"off":[73,50],"full":[10,10],"p":[1,0]}
 //   d = distance per sensor in cm (-1 = nobody), st = status code (above), g = group speed %,
 //   f = what each fan F1..F9 gets right now %, test = fan being tested (-1 = none), up = ms since power-on,
-//   off / full = each sensor's OFF_CM / FULL_CM, so the server and web page use the same reach as the fans
+//   off / full = each sensor's OFF_CM / FULL_CM, so the server and web page use the same reach as the fans,
+//   p = someone there per sensor (1 = yes). d for sensor 1 is the person's distance while one is there.
 int liveBuildPacket(char* buf, int size, unsigned long seq) {
   int len = snprintf(buf, size,
     "{\"key\":\"%s\",\"seq\":%lu,\"up\":%lu,\"d\":[%.1f,%.1f],\"st\":[%d,%d],\"g\":[%d,%d],"
-    "\"f\":[%d,%d,%d,%d,%d,%d,%d,%d,%d],\"test\":%d,\"rssi\":%d,\"off\":[%d,%d],\"full\":[%d,%d]}",
+    "\"f\":[%d,%d,%d,%d,%d,%d,%d,%d,%d],\"test\":%d,\"rssi\":%d,\"off\":[%d,%d],\"full\":[%d,%d],\"p\":[%d,%d]}",
     LIVE_KEY, seq, millis(),
-    smoothDistance(0), smoothDistance(1), liveSensorCode(0), liveSensorCode(1),
+    person1 ? person1Cm : smoothDistance(0), smoothDistance(1), liveSensorCode(0), liveSensorCode(1),
     groupSpeed[0], groupSpeed[1],
     fanNow[0], fanNow[1], fanNow[2], fanNow[3], fanNow[4], fanNow[5], fanNow[6], fanNow[7], fanNow[8],
-    testFan, (int)WiFi.RSSI(), OFF_CM[0], OFF_CM[1], FULL_CM[0], FULL_CM[1]);
+    testFan, (int)WiFi.RSSI(), OFF_CM[0], OFF_CM[1], FULL_CM[0], FULL_CM[1],
+    person1 ? 1 : 0, livePresent2 ? 1 : 0);
   return len < size ? len : size - 1;
 }
 
@@ -176,6 +184,7 @@ void liveTask(void*) {
     liveLed(true);                   // steady: Wi-Fi OK, sending
 
     // 3. Send: every 50 ms when something is happening, every 1 s when idle
+    liveUpdatePresence();
     bool active = liveIsActive();
     if (!active && now - lastSend < (unsigned long)LIVE_IDLE_MS) continue;
     int len = liveBuildPacket(buf, sizeof(buf), ++seq);

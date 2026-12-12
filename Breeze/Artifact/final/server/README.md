@@ -106,12 +106,12 @@ If `apt install caddy` can't find it, follow the install steps on caddyserver.co
 
 | File | One line per... |
 |---|---|
-| `live-YYYY-MM-DD.csv` | second: distances, sensor status, group speeds, F1–F9, Wi-Fi signal |
+| `live-YYYY-MM-DD.csv` | second, **only while someone is there** (a visit is in progress): distances, sensor status, group speeds, F1–F9, Wi-Fi signal |
 | `visits.csv` | visit: start time, sensor, seconds in front, closest distance |
 | `days.csv` | day: visitors per sensor |
 | `stats.json` | today's running counts, so a restart doesn't lose them |
 
-A **visit** starts when someone comes 2 cm inside that sensor's reach: closer than 98 cm for sensor 1 and 48 cm for sensor 2 (the same rule that starts the fans). It ends when nobody has been within the reach for 1.5 s. The ESP32 sends its reach (`OFF_CM`) in every packet, so the server and the page always follow the fan code. Older ESP32 code that doesn't send it counts as 50 cm.
+A **visit** starts when the ESP32 says someone is there (`p` in each packet), which is the same rule that starts the fans: for sensor 1 its echo filter (someone seen for 0.4 s, inside 73 cm, ignoring the bowl's echo at about 61 cm); for sensor 2 closer than 48 cm. It ends when nobody has been there for 1.5 s. Older ESP32 code that doesn't send `p` is counted by distance.
 
 ## Good to know
 

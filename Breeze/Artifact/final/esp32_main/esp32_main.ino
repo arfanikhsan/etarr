@@ -3,8 +3,10 @@
   ======================================
   Sensor 1 controls fans F1–F4. Sensor 2 controls fans F5–F9.
   Someone in front of a sensor -> that group's fans turn on, faster the closer they stand.
-  Each sensor has its own reach (OFF_CM): sensor 1 reacts from 100 cm, sensor 2 from 50 cm.
+  Each sensor has its own reach (OFF_CM): sensor 1 reacts from 73 cm, sensor 2 from 50 cm.
   10 cm or closer -> full speed.
+  Sensor 1 has an echo filter: it ignores the false echo from its bowl (~61 cm) and only counts
+  someone who is seen for at least 0.4 s, so random readings never start F1–F4.
 
   The fans run straight from the 5 V supply through their MOSFET modules (no step-ups).
 
@@ -20,11 +22,16 @@
 
 // ============ SETTINGS (change these) ============
 //                                {sensor 1, sensor 2}
-const int   OFF_CM[2]       = {100, 50};  // this far or farther: that group's fans off
+const int   OFF_CM[2]       = { 73, 50};  // this far or farther: that group's fans off
 const int   FULL_CM[2]      = { 10, 10};  // this close or closer: full speed
-// Keep each OFF_CM at least 15 cm SHORTER than what that sensor sees when nobody is there
-// (Serial Monitor, nobody in front). Sensor 2 sees the floor at ~80 cm, so it must stay below ~65,
-// or its fans never stop.
+// Sensor 2: keep OFF_CM at least 15 cm SHORTER than what it sees when nobody is there.
+
+// Sensor 1 echo filter (sensor 2 works as before)
+const float GHOST_MIN_CM    = 56.5; // sensor 1 hears a false echo from its bowl at about 61 cm:
+const float GHOST_MAX_CM    = 64.5; //   readings between these two are ignored
+const int   CONFIRM_MS      = 400;  // someone must be seen this long before F1–F4 start
+const int   GAP_MS          = 300;  //   short gaps (an echo or "nothing" in between) don't reset that time
+const int   LEAVE_MS        = 700;  // nobody seen for this long: the person is gone, F1–F4 slow down
 const int   MIN_SPEED       = 50;   // % — slowest speed at which your fans still spin on 5 V
 const int   KICK_MS         = 300;  // full power for this long when a fan starts, so it doesn't stall
 const int   RAMP_STEP       = 2;    // % change per 20 ms: 0 -> 100 % takes about 1 s
@@ -91,6 +98,36 @@ String sensorStatus(int s) {
   return "OK, nothing in front";
 }
 
+// ============ SENSOR 1 ECHO FILTER ============
+// A reading "looks like a person" when it is inside the reach and NOT in the ghost band.
+// Someone counts as there once such readings keep coming for CONFIRM_MS.
+bool  person1      = false;         // a real person confirmed in front of sensor 1
+float person1Cm    = NOTHING;       // their distance (middle of their last 3 readings)
+float personRecent[3] = {NOTHING, NOTHING, NOTHING};
+unsigned long seenSince = 0, lastSeen = 0;
+int   ghostsIgnored = 0;            // ghost readings since the last debug print
+
+void updatePerson1(float r) {
+  unsigned long now = millis();
+  bool ghost = r >= GHOST_MIN_CM && r <= GHOST_MAX_CM;
+  if (ghost) ghostsIgnored++;
+  if (r > 0 && r < OFF_CM[0] && !ghost) {                 // looks like a person
+    if (lastSeen == 0 || now - lastSeen > GAP_MS) seenSince = now;   // a new sighting starts
+    lastSeen = now;
+    personRecent[2] = personRecent[1];
+    personRecent[1] = personRecent[0];
+    personRecent[0] = r;
+    float a = personRecent[0], b = personRecent[1] > 0 ? personRecent[1] : a, c = personRecent[2] > 0 ? personRecent[2] : b;
+    person1Cm = max(min(a, b), min(max(a, b), c));
+    if (now - seenSince >= (unsigned long)CONFIRM_MS) person1 = true;
+  }
+  if (lastSeen && now - lastSeen > (unsigned long)LEAVE_MS) {     // gone
+    person1 = false;
+    person1Cm = NOTHING;
+    for (int k = 0; k < 3; k++) personRecent[k] = NOTHING;
+  }
+}
+
 // ============ FANS ============
 int  groupSpeed[2] = {0, 0};        // % now, per group
 unsigned long kickUntil[2] = {0, 0};
@@ -112,8 +149,12 @@ void fanWrite(int f, int percent) {
 
 // What speed the group should have for this distance
 int wantedSpeed(int g, float cm) {
+  if (g == 0) {                                           // sensor 1: only a confirmed person counts
+    if (!person1) return 0;
+    cm = person1Cm;
+  }
   if (cm <= 0) return 0;                                  // nobody there
-  if (groupSpeed[g] == 0 && cm >= OFF_CM[g] - 2) return 0;   // off: only start 2 cm inside the reach (no flicker)
+  if (g == 1 && groupSpeed[g] == 0 && cm >= OFF_CM[g] - 2) return 0;   // off: only start 2 cm inside the reach (no flicker)
   if (cm >= OFF_CM[g]) return 0;
   if (cm <= FULL_CM[g]) return 100;
   return map(cm, OFF_CM[g], FULL_CM[g], MIN_SPEED, 100);       // closer = faster
@@ -175,7 +216,14 @@ void printDebug() {
     float cm = smoothDistance(s);
     if (cm > 0) Serial.printf("Sensor %d: %5.1f cm  ", s + 1, cm);
     else        Serial.printf("Sensor %d:    --     ", s + 1);
-    Serial.printf("-> %s: %3d%%   | %s\n", s == 0 ? "F1-F4" : "F5-F9", groupSpeed[s], sensorStatus(s).c_str());
+    Serial.printf("-> %s: %3d%%   | %s", s == 0 ? "F1-F4" : "F5-F9", groupSpeed[s], sensorStatus(s).c_str());
+    if (s == 0) {
+      if (person1) Serial.printf(" | PERSON at %.1f cm", person1Cm);
+      else         Serial.print(" | no person");
+      Serial.printf(" (%d echoes ignored)", ghostsIgnored);
+      ghostsIgnored = 0;
+    }
+    Serial.println();
   }
   Serial.print("Fans:");
   for (int f = 0; f < 9; f++) {
@@ -228,6 +276,7 @@ void setup() {
   delay(300);
   Serial.println("\nBreeze Point: 2 sensors, 9 fans (5 V). Type 'test', 'f3 60' or 'auto'.");
   Serial.printf("Reach: sensor 1 (F1-F4) below %d cm, sensor 2 (F5-F9) below %d cm.\n", OFF_CM[0], OFF_CM[1]);
+  Serial.printf("Sensor 1 filter: ignores %.1f-%.1f cm (echo), a person must stay %d ms.\n", GHOST_MIN_CM, GHOST_MAX_CM, CONFIRM_MS);
   if (FAN_TEST_AT_START) startFanTest();
 }
 
@@ -244,6 +293,7 @@ void loop() {
     recent[s][1] = recent[s][0];
     recent[s][0] = r;
     failsInRow[s] = (r == NO_REPLY || r == STUCK) ? failsInRow[s] + 1 : 0;
+    if (s == 0) updatePerson1(r);
     s = 1 - s;
   }
 

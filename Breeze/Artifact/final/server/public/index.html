@@ -131,7 +131,7 @@ function onData(m) {
     u.sOff.style.left = pct(off); u.sOff.textContent = off;
     u.dist.textContent = d > 0 ? d.toFixed(1) : "—";
     u.dist.classList.toggle("none", !(d > 0));
-    u.badge.textContent = STATUS[st];
+    u.badge.textContent = m.p && m.p[i] ? "someone there" : STATUS[st];
     u.badge.className = "badge " + (st >= 2 ? "bad" : "ok");
     u.marker.style.display = d > 0 ? "block" : "none";
     if (d > 0) u.marker.style.left = pct(d);

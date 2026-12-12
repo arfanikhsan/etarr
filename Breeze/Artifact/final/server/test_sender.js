@@ -11,7 +11,7 @@ const dgram = require("dgram");
 const HOST = process.argv[2] || "127.0.0.1";
 const PORT = Number(process.env.UDP_PORT || 4210);
 const KEY = process.env.BREEZE_KEY || "change-this-to-something-random";
-const OFF_CM = [100, 50], FULL_CM = [10, 10], MIN_SPEED = 50;   // same as the ESP32 settings
+const OFF_CM = [73, 50], FULL_CM = [10, 10], MIN_SPEED = 50;   // same as the ESP32 settings
 
 const sock = dgram.createSocket("udp4");
 const start = Date.now();
@@ -42,7 +42,8 @@ setInterval(() => {
   }
   const f = [0, 0, 0, 0, 1, 1, 1, 1, 1].map((g) => speed[g]);
   const msg = JSON.stringify({ key: KEY, seq: ++seq, up: Date.now() - start, d, st: d.map((x) => (x > 0 ? 0 : 1)),
-                               g: speed, f, test: -1, rssi: -55 - Math.round(Math.random() * 5), off: OFF_CM, full: FULL_CM });
+                               g: speed, f, test: -1, rssi: -55 - Math.round(Math.random() * 5), off: OFF_CM, full: FULL_CM,
+                               p: speed.map((x) => (x > 0 ? 1 : 0)) });
   sock.send(msg, PORT, HOST);
 }, 50);
 console.log(`fake ESP32 sending to ${HOST}:${PORT} every 50 ms (Ctrl+C to stop)`);
