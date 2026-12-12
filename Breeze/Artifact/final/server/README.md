@@ -111,7 +111,7 @@ If `apt install caddy` can't find it, follow the install steps on caddyserver.co
 | `days.csv` | day: visitors per sensor |
 | `stats.json` | today's running counts, so a restart doesn't lose them |
 
-A **visit** starts when the ESP32 says someone is there (`p` in each packet), which is the same rule that starts the fans: for sensor 1 its echo filter (someone seen for 0.4 s, inside 73 cm, ignoring the bowl's echo at about 61 cm); for sensor 2 closer than 48 cm. It ends when nobody has been there for 1.5 s. Older ESP32 code that doesn't send `p` is counted by distance.
+A **visit** starts when the ESP32 says someone is there (`p` in each packet), which is the same rule that starts the fans: someone seen for at least 0.4 s inside the reach (73 cm for sensor 1, 50 cm for sensor 2), with sensor 1 ignoring its bowl's echo at about 61 cm. It ends when nobody has been there for 1.5 s. Older ESP32 code that doesn't send `p` is counted by distance.
 
 ## Good to know
 

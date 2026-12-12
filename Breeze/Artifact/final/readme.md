@@ -7,7 +7,7 @@ Two HC-SR04 sensors are wired straight to one ESP32. Each sensor controls a grou
 | Sensor | Controls | Reach (`OFF_CM`) |
 |---|---|---|
 | **Sensor 1** (top panel) | **F1–F4** (4 fans) | reacts closer than **73 cm**, with an echo filter (below) |
-| **Sensor 2** (lower panel) | **F5–F9** (5 fans) | reacts closer than **50 cm** (it sees the floor at ~80 cm, so it must stay below ~65) |
+| **Sensor 2** (lower panel) | **F5–F9** (5 fans) | reacts closer than **50 cm**, with the same 0.4 s rule |
 
 Inside the reach, a group runs faster the closer someone stands, from `MIN_SPEED` up to 100 % at 10 cm or less. Farther than the reach, it's off.
 
@@ -103,10 +103,10 @@ Good to know:
 | Setting | Default | Meaning |
 |---|---|---|
 | `OFF_CM` | 73, 50 | Per sensor {1, 2}: this far or farther, that group is off. Sensor 2: keep it at least 15 cm shorter than what it sees with nobody there |
-| `GHOST_MIN_CM`, `GHOST_MAX_CM` | 56.5, 64.5 | Sensor 1 only: readings in this band are its bowl's false echo and are ignored |
-| `CONFIRM_MS` | 400 | Sensor 1 only: someone must be seen this long before F1–F4 start |
-| `GAP_MS` | 300 | Sensor 1 only: gaps shorter than this (an echo or "nothing" in between) don't reset that time |
-| `LEAVE_MS` | 700 | Sensor 1 only: nobody seen for this long, the person is gone |
+| `GHOST_MIN_CM`, `GHOST_MAX_CM` | {56.5, 0}, {64.5, 0} | Per sensor: readings in this band are a false echo and are ignored. Sensor 1 hears its bowl at ~61 cm; 0, 0 = no band |
+| `CONFIRM_MS` | 400 | Both sensors: someone must be seen this long before that group starts |
+| `GAP_MS` | 300 | Both sensors: gaps shorter than this (an echo or "nothing" in between) don't reset that time |
+| `LEAVE_MS` | 700 | Both sensors: nobody seen for this long, the person is gone |
 | `FULL_CM` | 10, 10 | Per sensor {1, 2}: this close or closer, full speed |
 | `MIN_SPEED` | 50 | Slowest % at which the fans still spin on 5 V |
 | `KICK_MS` | 300 | Full power for this long when a group starts |
