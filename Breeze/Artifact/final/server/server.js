@@ -30,7 +30,7 @@ const EXAMPLE_KEY = "change-this-to-something-random";
 const KEY       = process.env.BREEZE_KEY || EXAMPLE_KEY;
 const HTTP_PORT = Number(process.env.HTTP_PORT || 8080);
 const UDP_PORT  = Number(process.env.UDP_PORT || 4210);
-const OFF_CM    = 50;      // same as the ESP32: a visit starts closer than OFF_CM - 2
+const OFF_CM    = [50, 50]; // used only if the ESP32 doesn't send its own reach ("off") in each packet
 const LEAVE_MS  = 1500;    // a visit ends when nobody has been there for this long
 const OFFLINE_MS = 3000;   // no packet for this long: ESP32 counts as offline
 
@@ -68,8 +68,13 @@ function clean(m) {
     d: m.d.map((x) => num(x, -1, 1000)), st: m.st.map((x) => num(x, 0, 3)),
     g: m.g.map((x) => num(x, 0, 100)), f: m.f.map((x) => num(x, 0, 100)),
     test: num(m.test, -1, 8), rssi: num(m.rssi, -127, 0), t: Date.now(),
+    // each sensor's reach, sent by the ESP32 (older ESP32 code doesn't send it: use the defaults)
+    off: Array.isArray(m.off) && m.off.length === 2 ? m.off.map((x) => num(x, 5, 400)) : [...OFF_CM],
+    full: Array.isArray(m.full) && m.full.length === 2 ? m.full.map((x) => num(x, 2, 400)) : [10, 10],
+    // someone there, per sensor, decided by the ESP32 (sensor 1 uses its echo filter). Older ESP32 code: by distance
+    p: Array.isArray(m.p) && m.p.length === 2 ? m.p.map((x) => num(x, 0, 1)) : null,
   };
-  const all = [c.seq, c.up, c.test, c.rssi, ...c.d, ...c.st, ...c.g, ...c.f];
+  const all = [c.seq, c.up, c.test, c.rssi, ...c.d, ...c.st, ...c.g, ...c.f, ...c.off, ...c.full, ...(c.p || [])];
   return all.includes(null) ? null : c;
 }
 
@@ -103,14 +108,16 @@ function updateVisits(m, now) {
   newDayCheck();
   for (let s = 0; s < 2; s++) {
     const d = m.d[s], ok = m.st[s] === 0 && d > 0;
+    const there = m.p ? m.p[s] === 1 : ok && d < m.off[s];          // the ESP32 says someone is there
+    const arrived = m.p ? m.p[s] === 1 : ok && d < m.off[s] - 2;
     const v = visit[s];
     if (!v) {
-      if (ok && d < OFF_CM - 2) {                       // someone arrived (same rule as the fans)
+      if (arrived) {                                    // someone arrived (same rule as the fans)
         visit[s] = { start: now, lastNear: now, closest: d };
         stats.visits[s]++;
         saveStats();
       }
-    } else if (ok && d < OFF_CM) {                      // still there
+    } else if (there) {                                 // still there
       v.lastNear = now;
       v.closest = Math.min(v.closest, d);
     } else if (now - v.lastNear > LEAVE_MS) {           // gone
@@ -170,7 +177,7 @@ setInterval(() => {
   newDayCheck();
   for (let s = 0; s < 2; s++) if (visit[s] && now - visit[s].lastNear > LEAVE_MS && now - lastAt > LEAVE_MS) endVisit(s);
   if (wasOnline && now - lastAt > OFFLINE_MS) { wasOnline = false; log("ESP32 offline: no packets for 3 s"); }
-  if (latest && now - lastAt < OFFLINE_MS) {
+  if (latest && now - lastAt < OFFLINE_MS && (visit[0] || visit[1])) {   // log only while someone is there
     const m = latest;
     appendCsv(`live-${day()}.csv`, "time,d1_cm,d2_cm,status1,status2,speed1,speed2,f1,f2,f3,f4,f5,f6,f7,f8,f9,rssi",
       [stamp(now), ...m.d, ...m.st, ...m.g, ...m.f, m.rssi].join(","));

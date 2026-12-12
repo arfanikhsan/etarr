@@ -365,13 +365,14 @@ def build():
             "when someone stands in front of a sensor, its whole group speeds up as they come closer. "
             "All fans run straight from the 5 V power supply, each through its own MOSFET module."),
           diagram_overview(), Spacer(1, 6),
-          table([["Sensor", "Controls", "Distance → speed (each group)"],
-                 ["<b>Sensor 1</b>", "<b>F1–F4</b> (4 fans)", "50 cm or more: off"],
-                 ["<b>Sensor 2</b>", "<b>F5–F9</b> (5 fans)", "48 → 10 cm: faster the closer you stand (from MIN_SPEED up)"],
-                 ["", "", "10 cm or less: 100 %"]], [30 * mm, 40 * mm, 100 * mm]),
+          table([["Sensor", "Controls", "Reach (OFF_CM)"],
+                 ["<b>Sensor 1</b> (top)", "<b>F1–F4</b> (4 fans)", "reacts closer than 73 cm, echo filter: a person must stay 0.4 s; the bowl echo at ~61 cm is ignored"],
+                 ["<b>Sensor 2</b> (lower)", "<b>F5–F9</b> (5 fans)", "reacts closer than 50 cm, same 0.4 s rule"],
+                 ["", "", "Inside the reach: faster the closer you stand (from MIN_SPEED up), 100 % at 10 cm or less"]], [30 * mm, 40 * mm, 100 * mm]),
           Spacer(1, 6)]
     s += bullets(["When a group starts, it gets 0.3 s at full power (a \"kick\") so the motors don't stall, then speed changes ramp smoothly (about 1 s).",
-                  "The fans only switch back on below 48 cm, so they don't flicker for someone standing at 50 cm.",
+                  "Echo filter: a group only starts for someone seen for at least 0.4 s, so single random readings never start the fans.",
+                  "Each OFF_CM must be at least 15 cm shorter than what that sensor sees with nobody there (a floor or wall), or its fans never stop.",
                   "The two sensors take turns (one every 60 ms), so they can't hear each other's echoes.",
                   "<b>5 V only:</b> the fans are weaker than on 9.5 V. Set MIN_SPEED to the slowest speed that still spins your fans (section 7).",
                   "<b>Not used:</b> step-ups (XL6009), NodeMCU boards, link cable, level shifters, breadboard behind the panel."])
@@ -570,7 +571,7 @@ def build():
                     "Fan test: each fan spins when it's named, and only that one.",
                     "Both sensors say <b>OK</b> in the report.",
                     "Hand in front of sensor 1: <b>F1–F4</b> speed up together, F5–F9 stay off. Same for sensor 2 → <b>F5–F9</b>.",
-                    "Walk away past 50 cm: the group slows down and stops.",
+                    "Walk away past the reach (73 cm for sensor 1, 50 cm for sensor 2): the group slows down and stops.",
                     "Wiggle-test the sensor cable and divider joints: the sensors keep saying OK.",
                     "Run 30 minutes, then touch-check the modules and fan motors: only slightly warm."])
     s += [Spacer(1, 6), callout("If something smells or smokes: unplug the wall plug first, then USB. "
@@ -581,8 +582,10 @@ def build():
     s += [PageBreak(), P("9. Settings (top of esp32_main.ino)", h1),
           P("Change values in the SETTINGS and PINS parts at the top of the file, then upload again."),
           table([["Setting", "Default", "Meaning"],
-                 ["OFF_CM", "50", "This far or farther: fans off"],
-                 ["FULL_CM", "10", "This close or closer: full speed"],
+                 ["OFF_CM", "{73, 50}", "Per sensor: this far or farther, that group is off"],
+                 ["GHOST_MIN/MAX_CM", "{56.5, 0} / {64.5, 0}", "Per sensor: ignore a false echo in this band (sensor 1: its bowl)"],
+                 ["CONFIRM_MS", "400", "Both sensors: someone must stay this long before the group starts"],
+                 ["FULL_CM", "{10, 10}", "Per sensor: this close or closer, full speed"],
                  ["MIN_SPEED", "50", "Slowest speed (%) at which your fans still spin on 5 V"],
                  ["KICK_MS", "300", "Full power for this long when a group starts"],
                  ["RAMP_STEP", "2", "% change per 20 ms (2 → about 1 s from 0 to 100 %)"],

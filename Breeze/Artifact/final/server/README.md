@@ -70,6 +70,10 @@ ESP32 (esp32_live) ──UDP, every 50 ms──► server.js ──live stream�
 ## Step 3 (optional): your own domain with https
 
 1. At your domain registrar, add an **A record**, e.g. `breeze.yourdomain.com` → your server's IP.
+   - **Namecheap:** Domain List → **Manage** → **Advanced DNS**. Delete the default parking records (a CNAME for `www` and a URL Redirect for `@`). Add an **A Record**, Host `@`, Value your server's IP, TTL Automatic, and another with Host `www`. Save each one with ✓.
+   - At checkout you don't need PremiumDNS, email or hosting.
+   - On **Cloudflare**, set the record to **DNS only** (grey cloud): the orange-cloud proxy doesn't pass UDP and holds back the live stream.
+   - Check from your PC after 5–30 minutes: `nslookup yourdomain.com` should show your server's IP. `http://yourdomain.com:8080` then opens the page.
 2. On the server:
    ```
    apt install -y caddy
@@ -102,12 +106,12 @@ If `apt install caddy` can't find it, follow the install steps on caddyserver.co
 
 | File | One line per... |
 |---|---|
-| `live-YYYY-MM-DD.csv` | second: distances, sensor status, group speeds, F1–F9, Wi-Fi signal |
+| `live-YYYY-MM-DD.csv` | second, **only while someone is there** (a visit is in progress): distances, sensor status, group speeds, F1–F9, Wi-Fi signal |
 | `visits.csv` | visit: start time, sensor, seconds in front, closest distance |
 | `days.csv` | day: visitors per sensor |
 | `stats.json` | today's running counts, so a restart doesn't lose them |
 
-A **visit** starts when someone comes closer than 48 cm (the same rule that starts the fans). It ends when nobody has been within 50 cm for 1.5 s.
+A **visit** starts when the ESP32 says someone is there (`p` in each packet), which is the same rule that starts the fans: someone seen for at least 0.4 s inside the reach (73 cm for sensor 1, 50 cm for sensor 2), with sensor 1 ignoring its bowl's echo at about 61 cm. It ends when nobody has been there for 1.5 s. Older ESP32 code that doesn't send `p` is counted by distance.
 
 ## Good to know
 
