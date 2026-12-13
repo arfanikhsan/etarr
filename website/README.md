@@ -86,8 +86,13 @@ scp -i "$HOME\.ssh\etarr.pem" -r website etarr.research@139.190.106.142:~/
 Then log in and move it into place:
 
 ```bash
-sudo rm -rf /opt/website && sudo mv ~/website /opt/
+sudo rm -rf /opt/website && sudo mv ~/website /opt/ && sudo chown -R root:root /opt/website && sudo chmod -R a+rX /opt/website
 ```
+
+The last two parts matter: files copied from Windows arrive private, and the
+Breeze service and Caddy then can't open them (Breeze fails with
+`status=200/CHDIR`, the homepage gives an error). Nothing secret is in this
+folder, so it's safe for everyone on the server to read.
 
 Do both again whenever you change something. Nothing you need is lost:
 Breeze's data, the photos and the keys are kept outside `/opt/website`.
