@@ -1,1 +1,4 @@
-website/images/ig/
+# Instagram photos fetched when testing on your own computer
+website/public/images/
+# Data the Breeze server records when run on your own computer
+website/breeze/data/

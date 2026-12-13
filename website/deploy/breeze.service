@@ -1,0 +1,25 @@
+# Keeps the Breeze Point server running: starts it at boot, restarts it if it stops.
+# Install: see website/README.md. Edit the INSTALLED copy (/etc/systemd/system/breeze.service),
+# so uploading the website folder again never resets your key.
+[Unit]
+Description=Breeze Point live server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/website/breeze
+ExecStart=/usr/bin/node server.js
+# Change the key: the same text as LIVE_KEY in the ESP32's secrets.h
+Environment=BREEZE_KEY=change-this-to-something-random
+Environment=TZ=Asia/Jakarta
+Environment=HTTP_PORT=8080
+Environment=UDP_PORT=4210
+# Recorded data lives in /var/lib/breeze, outside the uploaded folder, so an upload can't overwrite it
+Environment=BREEZE_DATA=/var/lib/breeze
+StateDirectory=breeze
+User=breeze
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

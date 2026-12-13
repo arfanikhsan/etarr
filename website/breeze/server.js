@@ -13,8 +13,9 @@
     HTTP_PORT    port of the web page            (default 8080)
     UDP_PORT     port the ESP32 sends to         (default 4210, SERVER_PORT in secrets.h)
     TZ           time zone for "today" and logs  (e.g. Asia/Jakarta)
+    BREEZE_DATA  folder for the recorded data     (default: data/ next to this file)
 
-  What it records, in the data/ folder:
+  What it records, in the data folder:
     live-YYYY-MM-DD.csv   one line per second: distances, speeds, signal
     visits.csv            one line per visit: when, which sensor, how long, how close
     days.csv              one line per day: visitors per sensor
@@ -35,7 +36,7 @@ const LEAVE_MS  = 1500;    // a visit ends when nobody has been there for this l
 const OFFLINE_MS = 3000;   // no packet for this long: ESP32 counts as offline
 
 const PUBLIC = path.join(__dirname, "public");
-const DATA = path.join(__dirname, "data");
+const DATA = process.env.BREEZE_DATA || path.join(__dirname, "data");
 fs.mkdirSync(DATA, { recursive: true });
 
 // ============ HELPERS ============
