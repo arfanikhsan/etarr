@@ -61,10 +61,10 @@ $env:BREEZE_KEY="your-secret"; node test_sender.js etarr.social
 
 | To... | Do this |
 |---|---|
-| Watch the log | `journalctl -u breeze -f` |
-| Restart | `systemctl restart breeze` |
+| Watch the log | `sudo journalctl -u breeze -f` |
+| Restart | `sudo systemctl restart breeze` |
 | Change the web page | Upload the `website` folder again (see `../README.md`). The page itself needs no restart; a browser reload is enough |
-| Download the recorded data | From your laptop: `scp -r root@203.0.113.10:/var/lib/breeze .` |
+| Download the recorded data | From your laptop: `scp -i "$HOME\.ssh\etarr.pem" -r etarr.research@139.190.106.142:/var/lib/breeze .` |
 | See today's numbers as JSON | Open https://etarr.social/breeze/stats |
 
 ## What gets recorded (`data/` on your laptop, `/var/lib/breeze` on the server)
