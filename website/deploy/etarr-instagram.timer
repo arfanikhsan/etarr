@@ -1,0 +1,11 @@
+# Runs etarr-instagram.service 2 minutes after boot, then every 6 hours.
+[Unit]
+Description=et.arr homepage: fetch Instagram photos every 6 hours
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=6h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

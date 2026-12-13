@@ -1,0 +1,24 @@
+# Web server for etarr.social. Caddy gets and renews the https certificate by itself.
+# Install: see website/README.md. Copy to /etc/caddy/Caddyfile, then: systemctl reload caddy
+
+etarr.social, www.etarr.social {
+	# Breeze Point live page (the Node server in breeze/, running on port 8080)
+	redir /breeze /breeze/
+	handle_path /breeze/* {
+		reverse_proxy localhost:8080
+	}
+
+	# Instagram photos, fetched every 6 hours by the etarr-instagram timer
+	handle /images/* {
+		root * /var/lib/etarr/www
+		encode gzip
+		file_server
+	}
+
+	# Homepage
+	handle {
+		root * /opt/website/public
+		encode gzip
+		file_server
+	}
+}

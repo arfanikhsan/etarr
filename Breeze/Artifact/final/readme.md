@@ -67,7 +67,7 @@ If a fan stays still during the fan test: **module LED off** means check the PWM
 - `esp32_live/esp32_live.ino` = the exhibition code with only 2 added lines (marked `LIVE`).
 - `esp32_live/live_sender.h` = all the Wi-Fi code. It runs on the ESP32's other core, so the fans keep working even when Wi-Fi or the server is down.
 - `esp32_live/secrets_example.h` → copy it, rename the copy to `secrets.h`, then fill in your Wi-Fi and server. `secrets.h` is never uploaded to GitHub.
-- `server/` = the server and the web page. Setup steps are in [`server/README.md`](server/README.md).
+- The server and its live web page moved to [`website/breeze/`](../../../website/breeze/): it now runs on the et.arr server next to the homepage, at etarr.social/breeze. Setup steps are in [`website/README.md`](../../../website/README.md).
 
 ### Blue LED on the ESP32 (esp32_live only)
 

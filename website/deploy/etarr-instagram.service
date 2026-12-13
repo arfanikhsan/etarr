@@ -1,0 +1,19 @@
+# Fetches the latest et.arr Instagram posts for the homepage. Started by etarr-instagram.timer.
+# Run it by hand with: systemctl start etarr-instagram   (log: journalctl -u etarr-instagram)
+[Unit]
+Description=et.arr homepage: fetch Instagram photos
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=etarr
+ExecStart=/usr/bin/python3 /opt/website/tools/fetch_instagram.py --token-file /var/lib/etarr/instagram_token --out /var/lib/etarr/www/images
+# Photos and token live in /var/lib/etarr, outside the uploaded folder
+StateDirectory=etarr
+StateDirectoryMode=0755
+UMask=0022
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
