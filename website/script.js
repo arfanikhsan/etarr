@@ -11,7 +11,7 @@
   // Normalise the list from images/images.js
   var sources = (window.ETARR_IMAGES || []).map(function (item) {
     if (typeof item === "string") item = { src: item };
-    return { src: "images/" + item.src, href: item.href || null };
+    return { src: "images/" + item.src, href: item.href || null, alt: item.alt || "" };
   });
   var usePlaceholders = sources.length === 0;
 
@@ -80,6 +80,7 @@
       el.href = source.href;
       el.target = "_blank";
       el.rel = "noopener";
+      el.setAttribute("aria-label", "Lihat di Instagram" + (source.alt ? ": " + source.alt : ""));
     }
     el.style.left = box.x + "px";
     el.style.top = box.y + "px";
@@ -89,7 +90,7 @@
     if (source) {
       var img = document.createElement("img");
       img.src = source.src;
-      img.alt = "";
+      img.alt = source.alt;
       el.appendChild(img);
     } else {
       var ph = document.createElement("div");
