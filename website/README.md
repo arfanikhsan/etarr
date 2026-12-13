@@ -28,93 +28,139 @@ overwrites it):
 
 ---
 
-## One-time setup
+## Logging in
 
-The examples use `203.0.113.10` for the server's IP: use your Biznet IP.
-Commands after `ssh` run on the server, logged in as root.
+The server is at **`139.190.106.142`** and you log in as **`etarr.research`**
+with the key file `etarr.pem` (in `C:\Users\<you>\.ssh\` on your PC). Logging
+in as `root` doesn't work, so every command on the server starts with `sudo`.
+The first `sudo` asks for your Biznet password; nothing shows while you type it.
+
+From PowerShell on your PC:
+
+```bash
+ssh -o ServerAliveInterval=30 -i "$HOME\.ssh\etarr.pem" etarr.research@139.190.106.142
+```
+
+You're in when the line starts with `etarr.research@etarr:~$`. Type `exit` to
+get back to your PC. Look at the start of the line before typing:
+`PS C:\...>` is your PC, `etarr.research@etarr:~$` is the server.
+
+---
+
+## One-time setup
 
 ### 1. Point the domain at the server (Hostinger)
 
 hPanel → **Domains** → `etarr.social` → **DNS / Nameservers** → DNS records:
 
 1. Delete the existing `A` records for `@` and `www`, and any `CNAME` for `www`.
-2. Add an **A** record: Name `@`, Points to `203.0.113.10`.
-3. Add an **A** record: Name `www`, Points to `203.0.113.10`.
+2. Add an **A** record: Name `@`, Points to `139.190.106.142`.
+3. Add an **A** record: Name `www`, Points to `139.190.106.142`.
 
-Check it from your PC after 5–30 minutes: `nslookup etarr.social` should show
-your server's IP.
+Check it from PowerShell after 5–30 minutes: `nslookup etarr.social` should
+show `139.190.106.142`.
 
 ### 2. Open the ports
 
-In Biznet's firewall panel (and `ufw`, if it's on): **TCP 80** and **TCP 443**
-for the website, **UDP 4210** for the ESP32, TCP 22 for logging in. TCP 8080
-can be closed: Caddy now passes `/breeze` to the Breeze server inside the
-server itself.
+In Biznet's **Security Group** for the server, allow inbound: **TCP 22**
+(logging in), **TCP 80** and **TCP 443** (the website), **UDP 4210** (the
+ESP32). TCP 8080 can be closed once step 6 works: Caddy passes `/breeze` to the
+Breeze server inside the server itself.
+
+`ufw` is off on Biznet's Ubuntu. If you turned it on, also run on the server:
 
 ```bash
-ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 4210/udp
+sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw allow 4210/udp
 ```
 
 ### 3. Upload the folder
 
-From PowerShell on your PC, in the folder that contains `website`:
+`scp` can't write into `/opt` directly, so it goes to your home folder first.
+On your PC, in PowerShell, go to the folder that **contains** `website` (the
+repo folder), then copy it:
 
 ```bash
-scp -r website root@203.0.113.10:/opt/
+scp -i "$HOME\.ssh\etarr.pem" -r website etarr.research@139.190.106.142:~/
 ```
 
-It lands in `/opt/website`. Run the same command whenever you change something.
+Then log in and move it into place:
+
+```bash
+sudo rm -rf /opt/website && sudo mv ~/website /opt/
+```
+
+Do both again whenever you change something. Nothing you need is lost:
+Breeze's data, the photos and the keys are kept outside `/opt/website`.
 
 ### 4. Install what's needed
 
+On the server:
+
 ```bash
-ssh root@203.0.113.10
-apt update && apt install -y nodejs python3 caddy
+sudo apt update && sudo apt install -y nodejs python3 caddy
 ```
 
 If `apt` can't find `caddy`, follow the install steps on caddyserver.com.
 
 ### 5. Breeze
 
-**If Breeze already runs on this server** (the old `/opt/breeze` setup), move
-it over, keeping its data and key:
+**If Breeze already runs from `/opt/breeze`** (the first setup), move its
+data over:
 
 ```bash
-grep BREEZE_KEY /etc/systemd/system/breeze.service   # note your key
-systemctl stop breeze
-mkdir -p /var/lib/breeze
-cp -a /opt/breeze/data/. /var/lib/breeze/             # keep the recorded data
-chown -R breeze /var/lib/breeze
+sudo grep BREEZE_KEY /etc/systemd/system/breeze.service
+sudo systemctl stop breeze
+sudo mkdir -p /var/lib/breeze
+sudo cp -a /opt/breeze/data/. /var/lib/breeze/
+sudo chown -R breeze /var/lib/breeze
 ```
+
+The first line shows your current key: write it down, you need it below.
 
 **If it's a new server**, make its user first:
 
 ```bash
-useradd -r -s /usr/sbin/nologin breeze
+sudo useradd -r -s /usr/sbin/nologin breeze
 ```
 
-Then, either way:
+Then, either way, install the service. **Copying it resets the key**, so the
+second line puts yours back: replace `YOUR-KEY` with it (the same text as
+`LIVE_KEY` in the ESP32's `secrets.h`, letters and digits only):
 
 ```bash
-cp /opt/website/deploy/breeze.service /etc/systemd/system/
-nano /etc/systemd/system/breeze.service    # set BREEZE_KEY, save with Ctrl+O, Ctrl+X
-systemctl daemon-reload
-systemctl enable --now breeze
-systemctl restart breeze
-journalctl -u breeze -f                    # watch the log, Ctrl+C to stop watching
+sudo cp /opt/website/deploy/breeze.service /etc/systemd/system/
+sudo sed -i 's/change-this-to-something-random/YOUR-KEY/' /etc/systemd/system/breeze.service
+sudo systemctl daemon-reload
+sudo systemctl enable breeze
+sudo systemctl restart breeze
+systemctl is-active breeze
 ```
 
-When it works, you can delete the old copy: `rm -r /opt/breeze`.
+The last line should say `active`. Then watch the log for a moment (Ctrl+C to
+stop watching). With the ESP32 on, it shows `ESP32 online, sending from ...`:
+
+```bash
+sudo journalctl -u breeze -f
+```
+
+If it shows `ignored a packet ... wrong key`, the key in the service and
+`LIVE_KEY` in `secrets.h` differ: run the `sed` line again with the right key
+(or fix it with `sudo nano /etc/systemd/system/breeze.service`), then
+`sudo systemctl daemon-reload && sudo systemctl restart breeze`.
+
+When it all works, delete the old copy: `sudo rm -r /opt/breeze`.
 
 ### 6. Caddy (the web server, with https)
 
 ```bash
-cp /opt/website/deploy/Caddyfile /etc/caddy/Caddyfile
-systemctl reload caddy
+sudo cp /opt/website/deploy/Caddyfile /etc/caddy/Caddyfile
+sudo systemctl reload caddy
 ```
 
 Caddy gets the https certificate by itself, once the domain points to the
-server (step 1). Open `https://etarr.social` and `https://etarr.social/breeze`.
+server (step 1) and TCP 80 and 443 are open (step 2). Open
+`https://etarr.social` and `https://etarr.social/breeze`. If a page doesn't
+load, `sudo journalctl -u caddy -n 30` says why.
 
 ### 7. Instagram photos
 
@@ -132,45 +178,57 @@ The homepage shows grey blocks until this is done.
 The app can stay in development mode; it only reads your own account. Meta
 renames these buttons now and then, so the wording may differ a little.
 
-**Put it on the server:**
+**Put it on the server.** Never paste the token into a chat or a file in this
+repo; it goes only into the file below:
 
 ```bash
-useradd -r -s /usr/sbin/nologin etarr
-mkdir -p /var/lib/etarr
-install -m 600 -o etarr /dev/null /var/lib/etarr/instagram_token
-nano /var/lib/etarr/instagram_token        # paste the token, save with Ctrl+O, Ctrl+X
-cp /opt/website/deploy/etarr-instagram.service /opt/website/deploy/etarr-instagram.timer /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now etarr-instagram.timer
-systemctl start etarr-instagram            # fetch now instead of waiting
-journalctl -u etarr-instagram -n 20        # should end with "... Instagram photo(s) online."
+sudo useradd -r -s /usr/sbin/nologin etarr
+sudo mkdir -p /var/lib/etarr
+sudo install -m 600 -o etarr /dev/null /var/lib/etarr/instagram_token
+sudo nano /var/lib/etarr/instagram_token
 ```
 
-From then on it fetches the latest 60 posts every 6 hours: photos, the first
-image of carousels, and the cover of videos and reels. Each run also extends
-the token, which would otherwise expire after 60 days. If a run fails (no
+In nano: paste the token (right-click in PowerShell), save with **Ctrl+O**,
+**Enter**, and close with **Ctrl+X**. Then:
+
+```bash
+sudo cp /opt/website/deploy/etarr-instagram.service /opt/website/deploy/etarr-instagram.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now etarr-instagram.timer
+sudo systemctl start etarr-instagram
+sudo journalctl -u etarr-instagram -n 20
+```
+
+The log should end with `... Instagram photo(s) online.` From then on it
+fetches the latest 60 posts every 6 hours: photos, the first image of
+carousels, and the cover of videos and reels. It also extends the token, which
+would otherwise expire after 60 days (Instagram allows that once a day, so a
+"could not refresh" warning on some runs is normal). If a run fails (no
 internet, bad token), the photos already online stay.
 
 ### 8. The ESP32
 
-In `secrets.h`, `SERVER_HOST` can now be `"etarr.social"` (or stay the IP).
-Keep `SERVER_PORT` 4210 and the same `LIVE_KEY`.
+In `secrets.h`, `SERVER_HOST` can now be `"etarr.social"` or stay
+`"139.190.106.142"`. Keep `SERVER_PORT` 4210 and the same `LIVE_KEY`.
 
 ---
 
 ## Everyday use
 
+On the server unless it says "on your PC".
+
 | To... | Do this |
 |---|---|
-| Change the homepage or the Breeze page | Edit on your PC, upload again (step 3). A browser reload shows it |
-| Change `breeze/server.js` | Upload again, then `systemctl restart breeze` |
-| Fetch Instagram now | `systemctl start etarr-instagram` |
-| See the Instagram job's log | `journalctl -u etarr-instagram -n 50` |
+| Change the homepage or the Breeze page | Edit on your PC, then step 3 (copy, log in, move). A browser reload shows it |
+| Change `breeze/server.js` | Step 3, then `sudo systemctl restart breeze` |
+| See if the ESP32 is sending | Open https://etarr.social/breeze/stats: `lastSeen` = seconds since its last packet (`null` = none since the last restart), `rejected` above 0 = wrong key |
+| Watch Breeze's log | `sudo journalctl -u breeze -f` (Ctrl+C to stop) |
+| Download Breeze's data | On your PC: `scp -i "$HOME\.ssh\etarr.pem" -r etarr.research@139.190.106.142:/var/lib/breeze .` |
+| Fetch Instagram now | `sudo systemctl start etarr-instagram` |
+| See the Instagram job's log | `sudo journalctl -u etarr-instagram -n 50` |
 | Check when it runs next | `systemctl list-timers etarr-instagram` |
-| Replace an expired token | Paste the new one into `/var/lib/etarr/instagram_token`, then `systemctl start etarr-instagram` |
-| Watch Breeze's log | `journalctl -u breeze -f` |
-| Download Breeze's data | From your PC: `scp -r root@203.0.113.10:/var/lib/breeze .` |
-| Change server settings in `deploy/` | Copy the changed file again as in steps 5–7. For `breeze.service`, set `BREEZE_KEY` again after copying |
+| Replace an expired token | `sudo nano /var/lib/etarr/instagram_token`, paste the new one, then `sudo systemctl start etarr-instagram` |
+| Change server settings in `deploy/` | Copy the changed file again as in steps 5–7. For `breeze.service`, run the `sed` line again to put your key back |
 
 ## On your own computer
 
