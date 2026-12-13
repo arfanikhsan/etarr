@@ -1,0 +1,69 @@
+# Publishes the et.arr homepage (website/) to GitHub Pages,
+# with the latest photos from the et.arr Instagram account.
+# Runs on every change to website/, every 6 hours, and on demand (Actions tab, "Run workflow").
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", ".github/workflows/website.yml"]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch Instagram posts
+        env:
+          INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
+        run: python3 website/fetch_instagram.py --refresh-to "$RUNNER_TEMP/new_token"
+
+      # Instagram tokens expire after 60 days unless refreshed. If Instagram hands
+      # back a new token, store it, provided a GH_ADMIN_TOKEN secret is set up.
+      - name: Save refreshed Instagram token
+        env:
+          GH_TOKEN: ${{ secrets.GH_ADMIN_TOKEN }}
+        run: |
+          if [ -s "$RUNNER_TEMP/new_token" ]; then
+            echo "::add-mask::$(cat "$RUNNER_TEMP/new_token")"
+            if [ -n "$GH_TOKEN" ]; then
+              gh secret set INSTAGRAM_TOKEN --repo "$GITHUB_REPOSITORY" < "$RUNNER_TEMP/new_token"
+              echo "Stored the refreshed token."
+            else
+              echo "::warning::Instagram issued a new token but GH_ADMIN_TOKEN is not set, so it was not saved."
+            fi
+            rm -f "$RUNNER_TEMP/new_token"
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
