@@ -23,7 +23,10 @@
     flickering                new code arriving over Wi-Fi
     (It can't show anything during a USB upload: the ESP32's own loader runs then, not this code.)
 
-  Serial Monitor: lines starting with "LIVE:" or "OTA:" come from this file.
+  Local debug page (no server needed): see live_debug.h. Open http://breeze-point.local
+  on a phone or laptop on the same Wi-Fi.
+
+  Serial Monitor: lines starting with "LIVE:" or "OTA:" come from this file, "DEBUG:" from live_debug.h.
 */
 #pragma once
 #include <WiFi.h>
@@ -89,6 +92,8 @@ int liveBuildPacket(char* buf, int size, unsigned long seq) {
   return len < size ? len : size - 1;
 }
 
+#include "live_debug.h"   // local debug page, served by the ESP32 itself
+
 // Wi-Fi updates: started once, after the first Wi-Fi connection
 void liveStartOta() {
   ArduinoOTA.setHostname(OTA_NAME);
@@ -151,7 +156,8 @@ void liveTask(void*) {
       liveHaveServer = false;
       lastLookup = 0;
       Serial.printf("LIVE: Wi-Fi connected. ESP32 IP %s, signal %d dBm\n", WiFi.localIP().toString().c_str(), (int)WiFi.RSSI());
-      if (!otaStarted) { liveStartOta(); otaStarted = true; }
+      if (!otaStarted) { liveStartOta(); debugStart(); otaStarted = true; }
+      debugAnnounce();
     }
     ArduinoOTA.handle();             // listen for a Wi-Fi update (takes over this task while one runs)
 

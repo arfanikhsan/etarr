@@ -66,6 +66,7 @@ If a fan stays still during the fan test: **module LED off** means check the PWM
 - `esp32_main/` is unchanged. Use it when you don't need live data.
 - `esp32_live/esp32_live.ino` = the exhibition code with only 2 added lines (marked `LIVE`).
 - `esp32_live/live_sender.h` = all the Wi-Fi code. It runs on the ESP32's other core, so the fans keep working even when Wi-Fi or the server is down.
+- `esp32_live/live_debug.h` = the local debug page (below). It needs no server.
 - `esp32_live/secrets_example.h` → copy it, rename the copy to `secrets.h`, then fill in your Wi-Fi and server. `secrets.h` is never uploaded to GitHub.
 - The server and its live web page moved to [`website/breeze/`](../../../website/breeze/): it now runs on the et.arr server next to the homepage, at etarr.social/breeze. Setup steps are in [`website/README.md`](../../../website/README.md).
 
@@ -81,6 +82,33 @@ If a fan stays still during the fan test: **module LED off** means check the PWM
 
 The red LED is only the power light. During a USB upload, the ESP32's own loader runs instead of your code, so the blue LED can't show anything: watch the progress in the Arduino IDE's output window. Steady on means the ESP32 is sending; whether the server receives it, the web page or server log tells you. If your board has no blue LED, put an LED + 220 Ω resistor from GPIO2 to GND.
 
+### Local debug page (no server needed)
+
+The ESP32 serves its own page that shows what both sensors see, live. Use it to check the sensors when the server is down, or to watch the echo filter at work.
+
+1. Upload `esp32_live` once (the page is part of it).
+2. Put your phone or laptop on the **same Wi-Fi** as the ESP32.
+3. In the browser, open **http://breeze-point.local**
+   If that doesn't load, use the IP instead. The Serial Monitor prints it when Wi-Fi connects:
+   `DEBUG: sensor page, on a phone or laptop on the same Wi-Fi: http://breeze-point.local  or  http://192.168.1.77`
+   Your router's list of connected devices also shows it (name `breeze-point`).
+
+What you see, per sensor:
+
+| On the page | Meaning |
+|---|---|
+| Dot chart (last 20 s) | Every reading. **Blue** = looks like a person (inside the reach), **orange** = in the ghost band (ignored), **grey** = beyond the reach or nothing, **red** = sensor error |
+| Green background | The echo filter confirmed a person: the fans run |
+| Orange strip on top | Someone seen, not yet for 0.4 s |
+| PERSON / checking / nobody | The echo filter's verdict right now |
+| Last 10 s | How much of the time the sensor saw a person, a ghost, nothing |
+| What happened | Every person confirmed / left, with how long and how close |
+
+- **Download CSV** saves everything since you opened the page (one row every 40 ms). The ESP32 itself only keeps the last 20 s, so keep the page open while you test. Columns: distances in cm, `-1` = nothing, `-2` = no reply, `-3` = ECHO stuck.
+- The page only reads. It has no buttons that change the fans.
+- **Page doesn't load?** Same Wi-Fi? Some venue Wi-Fi blocks devices from seeing each other ("client isolation"). Then use your phone's hotspot: set it to the `WIFI_NAME` and `WIFI_PASSWORD` from `secrets.h`, and open the page on a laptop connected to that hotspot.
+- `.local` names don't work on some older Android phones: use the IP.
+
 ### Uploading new code over Wi-Fi (OTA)
 
 `esp32_live` can receive new code over Wi-Fi, so you don't have to open the box at the exhibition.
@@ -93,7 +121,7 @@ The red LED is only the power light. During a USB upload, the ESP32's own loader
 
 Good to know:
 - **The code you upload must also be `esp32_live`.** If you upload `esp32_main` over Wi-Fi, it works, but the ESP32 then has no Wi-Fi code, and the next update has to go over USB again.
-- **The Serial Monitor only works over USB**, not over the network port. Watch the live web page instead.
+- **The Serial Monitor only works over USB**, not over the network port. Watch the local debug page (above) or the live web page instead.
 - **Port doesn't appear?** Check the laptop is on the same Wi-Fi, and that this Wi-Fi is set to *Private* in Windows. Allow the Arduino IDE / espota through the firewall when Windows asks. Then restart the IDE.
 - **Only on the same Wi-Fi.** Wi-Fi updates don't work from home over the internet; you have to be on the ESP32's network.
 - **If you already made `secrets.h`,** add this line to it: `const char* OTA_PASSWORD = "your-ota-password";`
